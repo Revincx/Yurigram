@@ -159,7 +159,7 @@
     "lng_go_to_first_message": "Go to first message",
 
     "lng_proxy_remove_all": "Remove all proxies",
-    
+
     "lng_copy_profile_id": "ID copied to clipboard.",
 
     "lng_group_requests_ban": "Ban",
@@ -172,5 +172,9 @@
     "lng_bot_use_choose_about": "Choose a Bot identity:",
     "lng_bot_use_loading": "Loading available Bots...",
     "lng_bot_use_load_error": "Could not load chat Bots. Try again.",
-    "lng_bot_use_no_chat_bots": "No added Bots are available in this chat."
+    "lng_bot_use_no_chat_bots": "No added Bots are available in this chat.",
+
+    "lng_clear_recent_stickers_title": "Clear recent stickers",
+    "lng_clear_recent_stickers_text": "Do you want to clear all your recent stickers?",
+    "lng_clear_recent_stickers_confirm": "Clear All"
 }
