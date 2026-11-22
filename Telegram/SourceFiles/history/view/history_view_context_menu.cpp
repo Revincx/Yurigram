@@ -487,13 +487,11 @@ void AddDocumentActions(
 			&st::menuIconStickers);
 	}
 	const auto sending = item && item->isSending();
-	if (!sending && document->sticker() && !document->sticker()->set) {
+	if (!sending && document->sticker()) {
 		Api::AddAddToOwnedSetAction(
 			Ui::Menu::CreateAddActionCallback(menu),
 			controller->uiShow(),
 			document);
-	}
-	if (!sending && document->sticker()) {
 		const auto isFaved = document->owner().stickers().isFaved(document);
 		menu->addAction(
 			(isFaved

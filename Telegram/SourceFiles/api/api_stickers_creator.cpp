@@ -19,6 +19,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "menu/menu_action_with_thumbnail.h"
+#include "mtproto/mtproto_response.h"
 #include "storage/file_upload.h"
 #include "storage/localimageloader.h"
 #include "styles/style_boxes.h"
@@ -160,13 +161,64 @@ void EnumerateOwnedSets(
 	}
 }
 
+[[nodiscard]] QString StickerEmojiFromSet(
+		const MTPDmessages_stickerSet &set,
+		DocumentId documentId) {
+	auto result = QString();
+	for (const auto &entry : set.vpacks().v) {
+		const auto &pack = entry.data();
+		for (const auto &id : pack.vdocuments().v) {
+			if (id.v == documentId) {
+				result += qs(pack.vemoticon());
+				break;
+			}
+		}
+	}
+	return result;
+}
+
+void AddExistingStickerToOwnedSet(
+		not_null<Main::Session*> session,
+		const StickerSetIdentifier &set,
+		not_null<DocumentData*> document,
+		Fn<void(MTPmessages_StickerSet)> done,
+		Fn<void(QString)> fail) {
+	const auto add = [=](const QString &emoji) {
+		AddExistingStickerToSet(session, set, document, emoji, done, fail);
+	};
+	const auto sticker = document->sticker();
+	if (!sticker || !sticker->set) {
+		add(StickerEmojiOrDefault(document));
+		return;
+	}
+	session->api().request(MTPmessages_GetStickerSet(
+		Data::InputStickerSet(sticker->set),
+		MTP_int(0)
+	)).done([=](const MTPmessages_StickerSet &result) {
+		result.match([&](const MTPDmessages_stickerSet &data) {
+			session->data().stickers().feedSetFull(data);
+			const auto emoji = StickerEmojiFromSet(data, document->id);
+			add(emoji.isEmpty() ? StickerEmojiOrDefault(document) : emoji);
+		}, [&](const MTPDmessages_stickerSetNotModified &) {
+			if (fail) {
+				fail(QString());
+			}
+		});
+	}).fail([=](const MTP::Error &error) {
+		if (error.type() == u"STICKERSET_INVALID"_q) {
+			add(StickerEmojiOrDefault(document));
+		} else if (fail && !MTP::IgnoreError(error)) {
+			fail(error.type());
+		}
+	}).handleFloodErrors().send();
+}
+
 void FillChooseOwnedSetMenu(
 		not_null<Ui::PopupMenu*> menu,
 		std::shared_ptr<ChatHelpers::Show> show,
 		not_null<DocumentData*> document,
 		Data::StickersType type) {
 	const auto session = &show->session();
-	const auto emoji = StickerEmojiOrDefault(document);
 	const auto isEmoji = (type == Data::StickersType::Emoji);
 	const auto maxCount = isEmoji
 		? kEmojiInOwnedSetMax
@@ -204,11 +256,10 @@ void FillChooseOwnedSetMenu(
 			const auto oldCount = (i != map.end())
 				? i->second->count
 				: 0;
-			AddExistingStickerToSet(
+			AddExistingStickerToOwnedSet(
 				session,
 				identifier,
 				document,
-				emoji,
 				crl::guard(session, [=](MTPmessages_StickerSet) {
 					const auto &map = session->data().stickers().sets();
 					const auto i = map.find(targetSetId);
