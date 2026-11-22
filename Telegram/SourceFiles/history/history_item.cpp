@@ -3929,6 +3929,8 @@ void HistoryItem::toggleReaction(
 		const Data::ReactionId &reaction,
 		HistoryReactionSource source) {
 	Expects(!reaction.paid());
+	const auto addToRecent = (source == HistoryReactionSource::Selector);
+	const auto big = (source == HistoryReactionSource::Big);
 	const auto bot = _history->peer->isMegagroup()
 		? BotUse::Selected(_history) : 0;
 	if (bot) {
@@ -3958,13 +3960,16 @@ void HistoryItem::toggleReaction(
 		_history->session().botUseChats().setReactionChoices(
 			bot, fullId(), after);
 		_history->owner().reactions().sendBot(
-			this, bot, reaction, after.empty(),
-			source == HistoryReactionSource::Selector);
+			this,
+			bot,
+			reaction,
+			after.empty(),
+			addToRecent,
+			big);
 		_history->owner().notifyItemDataChange(this);
 		return;
 	}
 
-	const auto addToRecent = (source == HistoryReactionSource::Selector);
 	if (_reactions
 		&& ranges::contains(_reactions->chosen(), reaction)) {
 		_reactions->remove(reaction);
@@ -3981,9 +3986,9 @@ void HistoryItem::toggleReaction(
 		if (canViewReactions) {
 			_flags |= MessageFlag::CanViewReactions;
 		}
-		_reactions->add(reaction, addToRecent);
+		_reactions->add(reaction, addToRecent, big);
 	} else {
-		_reactions->add(reaction, addToRecent);
+		_reactions->add(reaction, addToRecent, big);
 	}
 	_history->owner().notifyItemDataChange(this);
 }

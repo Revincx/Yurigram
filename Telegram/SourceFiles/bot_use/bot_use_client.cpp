@@ -628,7 +628,8 @@ void Client::toggleReaction(const Op &operation) {
 	using Flag = MTPmessages_SendReaction::Flag;
 	const auto flags = (next.empty() ? Flag() : Flag::f_reaction)
 		| (operation->reactionAddToRecent
-			? Flag::f_add_to_recent : Flag());
+			? Flag::f_add_to_recent : Flag())
+		| ((!next.empty() && operation->reactionBig) ? Flag::f_big : Flag());
 	auto reactions = QVector<MTPReaction>();
 	for (const auto &id : next) {
 		reactions.push_back(Data::ReactionToMTP(id));

@@ -1488,7 +1488,7 @@ std::optional<Reaction> Reactions::parse(const MTPAvailableEffect &entry) {
 	});
 }
 
-void Reactions::send(not_null<HistoryItem*> item, bool addToRecent) {
+void Reactions::send(not_null<HistoryItem*> item, bool addToRecent, bool big) {
 	const auto id = item->fullId();
 	auto &api = _owner->session().api();
 	auto i = _sentRequests.find(id);
@@ -1500,7 +1500,8 @@ void Reactions::send(not_null<HistoryItem*> item, bool addToRecent) {
 	const auto chosen = item->chosenReactions();
 	using Flag = MTPmessages_SendReaction::Flag;
 	const auto flags = (chosen.empty() ? Flag(0) : Flag::f_reaction)
-		| (addToRecent ? Flag::f_add_to_recent : Flag(0));
+		| (addToRecent ? Flag::f_add_to_recent : Flag(0))
+		| (big ? Flag::f_big : Flag(0));
 	i->second = api.request(MTPmessages_SendReaction(
 		MTP_flags(flags),
 		item->history()->peer->input(),
@@ -1524,11 +1525,17 @@ void Reactions::sendBot(
 		uint64 bot,
 		const ReactionId &reaction,
 		bool remove,
-		bool addToRecent) {
+		bool addToRecent,
+		bool big) {
 	const auto id = item->fullId();
 	const auto key = std::make_pair(bot, id);
 	auto &queue = _botQueue[key];
-	queue.push_back({ reaction, remove, addToRecent });
+	queue.push_back({
+		.reaction = reaction,
+		.remove = remove,
+		.addToRecent = addToRecent,
+		.big = big,
+	});
 	if (queue.size() == 1) {
 		startBotSend(bot, id);
 	}
@@ -1538,17 +1545,24 @@ void Reactions::startBotSend(uint64 bot, FullMsgId message) {
 	const auto key = std::make_pair(bot, message);
 	const auto request = _botQueue.at(key).front();
 	const auto weak = base::make_weak(&_owner->session());
+	auto done = [weak, bot, message](const BotUse::Result &result) {
+		if (const auto session = weak.get()) {
+			session->data().reactions().finishBotSend(
+				bot,
+				message,
+				result.state == BotUse::OperationState::Completed,
+				result.chosenReactions,
+				result.error.type);
+		}
+	};
 	const auto operation = _owner->session().domain().botUse().toggleReaction(
-		bot, message, request.reaction, request.remove,
-		request.addToRecent, [weak, bot, message](
-				const BotUse::Result &result) {
-			if (const auto session = weak.get()) {
-				session->data().reactions().finishBotSend(
-					bot, message,
-					result.state == BotUse::OperationState::Completed,
-					result.chosenReactions, result.error.type);
-			}
-		});
+		bot,
+		message,
+		request.reaction,
+		request.remove,
+		request.addToRecent,
+		std::move(done),
+		request.big);
 	if (!operation) {
 		finishBotSend(bot, message, false, {}, u"BOT_NOT_AVAILABLE"_q);
 	}
@@ -2018,7 +2032,7 @@ MessageReactions::~MessageReactions() {
 	}
 }
 
-void MessageReactions::add(const ReactionId &id, bool addToRecent) {
+void MessageReactions::add(const ReactionId &id, bool addToRecent, bool big) {
 	Expects(!id.empty());
 	Expects(!id.paid());
 
@@ -2081,7 +2095,7 @@ void MessageReactions::add(const ReactionId &id, bool addToRecent) {
 		_list.push_back({ .id = id, .count = 1, .my = true });
 	}
 	auto &owner = history->owner();
-	owner.reactions().send(_item, addToRecent);
+	owner.reactions().send(_item, addToRecent, big);
 	owner.notifyItemDataChange(_item);
 }
 

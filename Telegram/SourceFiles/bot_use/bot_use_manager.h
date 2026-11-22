@@ -81,7 +81,8 @@ public:
 		Data::ReactionId reaction,
 		bool remove,
 		bool addToRecent,
-		Completion done = {});
+		Completion done = {},
+		bool big = false);
 	[[nodiscard]] OperationId sendText(
 		BotId bot,
 		const Api::MessageToSend &message,

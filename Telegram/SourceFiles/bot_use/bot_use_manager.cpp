@@ -519,7 +519,8 @@ OperationId Manager::toggleReaction(
 		Data::ReactionId reaction,
 		bool remove,
 		bool addToRecent,
-		Completion done) {
+		Completion done,
+		bool big) {
 	auto op = makeOperation(bot, std::move(done));
 	op->kind = Kind::Reaction;
 	op->action.peer = message.peer;
@@ -527,6 +528,7 @@ OperationId Manager::toggleReaction(
 	op->reaction = std::move(reaction);
 	op->reactionRemove = remove;
 	op->reactionAddToRecent = addToRecent;
+	op->reactionBig = big;
 	if (op->reaction.empty() || op->reaction.paid() || op->reaction.custom()) {
 		op->validation = { u"UNSUPPORTED_REACTION"_q };
 	}

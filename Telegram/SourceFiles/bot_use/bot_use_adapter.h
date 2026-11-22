@@ -59,6 +59,7 @@ struct Operation {
 	Data::ReactionId reaction;
 	bool reactionRemove = false;
 	bool reactionAddToRecent = false;
+	bool reactionBig = false;
 	MsgId topMsgId;
 	std::vector<MediaSource> media;
 	std::shared_ptr<Iv::RichPage> page;
