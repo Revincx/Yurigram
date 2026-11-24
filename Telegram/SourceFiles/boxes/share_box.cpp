@@ -177,13 +177,14 @@ not_null<Ui::RpWidget*> Ui::AddForwardRecentTabsStrip(
 		const auto hasRecent = !session->recentForwardTargets().list().empty();
 		const auto offset = hasRecent ? 1 : 0;
 		auto sections = std::vector<TextWithEntities>();
-		auto icons = std::vector<const style::internal::Icon*>();
+		auto icons = std::vector<ChatsFiltersTabs::SectionIcon>();
 		sections.reserve(list.size() + offset);
 		icons.reserve(list.size() + offset);
 		if (hasRecent) {
 			sections.push_back(tr::marked(tr::lng_recent_title(tr::now)));
-			icons.push_back(LookupFilterIcon(
-				FilterIcon::Favorite).tabs.get());
+			icons.push_back({
+				.fallback = LookupFilterIcon(FilterIcon::Favorite).tabs.get(),
+			});
 		}
 		for (const auto &filter : list) {
 			auto title = filter.title();
@@ -192,9 +193,10 @@ not_null<Ui::RpWidget*> Ui::AddForwardRecentTabsStrip(
 				: title.isStatic
 				? Data::ForceCustomEmojiStatic(title.text)
 				: title.text);
-			icons.push_back(LookupFilterIcon(filter.id()
+			const auto icon = filter.id()
 				? ComputeFilterIcon(filter)
-				: FilterIcon::All).tabs.get());
+				: FilterIcon::All;
+			icons.push_back({ .fallback = LookupFilterIcon(icon).tabs.get() });
 		}
 		const auto sectionsChanged = slider->setSectionsAndCheckChanged(
 			std::move(sections),
