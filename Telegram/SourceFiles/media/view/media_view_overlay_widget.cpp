@@ -71,6 +71,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "media/view/media_view_video_stream.h"
 #include "media/stories/media_stories_share.h"
 #include "media/stories/media_stories_view.h"
+#include "media/stories/media_stories_post.h"
 #include "media/streaming/media_streaming_document.h"
 #include "media/streaming/media_streaming_player.h"
 #include "media/player/media_player_instance.h"
@@ -88,6 +89,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_chat.h"
 #include "data/data_user.h"
 #include "data/data_media_rotation.h"
+#include "data/data_peer_values.h"
 #include "data/data_photo_media.h"
 #include "data/data_document_media.h"
 #include "data/data_document_resolver.h"
@@ -126,9 +128,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include <QGraphicsOpacityEffect>
 
-#ifdef Q_OS_MAC
+#ifdef Q_OS_MACOS
 #include "platform/mac/touchbar/mac_touchbar_media_view.h"
-#endif // Q_OS_MAC
+#endif // Q_OS_MACOS
 
 #include <QtWidgets/QApplication>
 #include <QtCore/QBuffer>
@@ -681,6 +683,7 @@ public:
 			std::move(layer),
 			options,
 			anim::type::normal);
+		_widget->_layerBg->raise();
 	}
 	not_null<QWidget*> toastParent() const override {
 		return _widget->_body;
@@ -813,6 +816,10 @@ OverlayWidget::OverlayWidget()
 }) {
 	_layerBg->setStyleOverrides(&st::groupCallBox, &st::groupCallLayerBox);
 	_layerBg->setHideByBackgroundClick(true);
+	_layerBg->layerShownValue(
+	) | rpl::filter(rpl::mappers::_1) | rpl::on_next([=] {
+		_layerBg->raise();
+	}, lifetime());
 
 	_recognition.setSources(&_recognitionResult, &_staticContent);
 
@@ -1086,7 +1093,7 @@ OverlayWidget::OverlayWidget()
 	updateGeometry();
 	updateControlsGeometry();
 
-#ifdef Q_OS_MAC
+#ifdef Q_OS_MACOS
 	TouchBar::SetupMediaViewTouchBar(
 		_window->winId(),
 		tr::lng_mediaview_title(tr::now),
@@ -1094,7 +1101,7 @@ OverlayWidget::OverlayWidget()
 		_touchbarTrackState.events(),
 		_touchbarDisplay.events(),
 		_touchbarFullscreenToggled.events());
-#endif // Q_OS_MAC
+#endif // Q_OS_MACOS
 
 	using namespace rpl::mappers;
 	rpl::combine(
@@ -1818,6 +1825,10 @@ void OverlayWidget::refreshNavVisibility() {
 	if (_stories) {
 		_leftNavVisible = _stories->subjumpAvailable(-1);
 		_rightNavVisible = _stories->subjumpAvailable(1);
+	} else if (_gallery) {
+		_leftNavVisible = _index && (*_index > 0);
+		_rightNavVisible = _index
+			&& (*_index + 1 < _gallery->media.size());
 	} else if (_instantViewMediaData) {
 		_leftNavVisible = _index && (*_index > 0);
 		_rightNavVisible = _index
@@ -2418,6 +2429,44 @@ void OverlayWidget::refreshPollVotersWidgetGeometry() {
 
 void OverlayWidget::fillContextMenuActions(
 		const Ui::Menu::MenuCallback &addAction) {
+	if (_gallery && _index) {
+		const auto item = _gallery->media[*_index];
+		const auto invoke = [=](Fn<void(GalleryMedia)> action) {
+			return [=] {
+				close();
+				action(item);
+			};
+		};
+		if (_gallery->edit) {
+			addAction(
+				tr::lng_context_edit_msg(tr::now),
+				invoke(_gallery->edit),
+				&st::mediaMenuIconEdit);
+		}
+		if (_gallery->remove) {
+			addAction(
+				tr::lng_context_delete_msg(tr::now),
+				invoke(_gallery->remove),
+				&st::mediaMenuIconDelete);
+		}
+		if (_gallery->setCover && _document && _streamed) {
+			const auto &video = _streamed->instance.info().video;
+			const auto position = video.state.position;
+			if (position != kTimeUnknown) {
+				const auto set = _gallery->setCover;
+				const auto document = not_null(_document);
+				const auto use = [=] {
+					close();
+					set(document, position);
+				};
+				addAction(
+					tr::lng_bot_media_previews_use_cover(
+						tr::now),
+					use,
+					&st::mediaMenuIconEdit);
+			}
+		}
+	}
 	if (_message && _message->isSponsored()) {
 		if (const auto window = findWindow()) {
 			const auto show = window->uiShow();
@@ -2556,6 +2605,46 @@ void OverlayWidget::fillContextMenuActions(
 	if (story && story->canShare()) {
 		addAction(tr::lng_mediaview_forward(tr::now), [=] {
 			_stories->shareRequested();
+		}, &st::mediaMenuIconForward);
+	}
+	if (story && Stories::CanEditStory(story)) {
+		const auto id = story->fullId();
+		addAction(tr::lng_story_edit(tr::now), [=] {
+			const auto window = findWindow();
+			if (!window || !_session) {
+				return;
+			}
+			const auto &stories = _session->data().stories();
+			if (const auto found = stories.lookup(id)) {
+				close();
+				Stories::EditStory(window, *found);
+			}
+		}, &st::mediaMenuIconEdit);
+	}
+	if (story && Stories::CanEditStoryPrivacy(story)) {
+		const auto id = story->fullId();
+		addAction(tr::lng_story_edit_privacy(tr::now), [=] {
+			if (!_session) {
+				return;
+			}
+			const auto &stories = _session->data().stories();
+			if (const auto found = stories.lookup(id)) {
+				Stories::EditStoryPrivacy(uiShow(), *found);
+			}
+		}, &st::mediaMenuIconPrivacy);
+	}
+	if (story && Stories::CanRepostStory(story)) {
+		const auto id = story->fullId();
+		addAction(tr::lng_story_repost(tr::now), [=] {
+			const auto window = findWindow();
+			if (!window || !_session) {
+				return;
+			}
+			const auto &stories = _session->data().stories();
+			if (const auto found = stories.lookup(id)) {
+				close();
+				Stories::RepostStory(window, *found);
+			}
 		}, &st::mediaMenuIconForward);
 	}
 	const auto canDelete = [&] {
@@ -3203,6 +3292,8 @@ void OverlayWidget::clearSession() {
 		_animationOpacities.clear();
 	}
 	clearStreaming();
+	_gallery = nullptr;
+	_openFileOrigin = {};
 	setContext(v::null);
 	_from = nullptr;
 	_fromName = QString();
@@ -4090,7 +4181,9 @@ auto OverlayWidget::sharedMediaKey() const -> std::optional<SharedMediaKey> {
 }
 
 Data::FileOrigin OverlayWidget::fileOrigin() const {
-	if (_stories) {
+	if (_openFileOrigin) {
+		return _openFileOrigin;
+	} else if (_stories) {
 		return _stories->fileOrigin();
 	} else if (_message) {
 		return _message->fullId();
@@ -4109,7 +4202,9 @@ Data::FileOrigin OverlayWidget::fileOrigin() const {
 }
 
 Data::FileOrigin OverlayWidget::fileOrigin(const Entity &entity) const {
-	if (const auto item = entity.item) {
+	if (_gallery) {
+		return _openFileOrigin;
+	} else if (const auto item = entity.item) {
 		return item->fullId();
 	} else if (!v::is<not_null<PhotoData*>>(entity.data)) {
 		return Data::FileOrigin();
@@ -4784,6 +4879,8 @@ void OverlayWidget::show(OpenRequest request) {
 			Ui::LayerOption::CloseOther,
 			anim::type::instant);
 	}
+	_gallery = nullptr;
+	_openFileOrigin = {};
 	if (photo) {
 		if (contextItem && contextPeer) {
 			return;
@@ -4810,6 +4907,8 @@ void OverlayWidget::show(OpenRequest request) {
 
 		clearControlsState();
 		_firstOpenedPeerPhoto = (contextPeer != nullptr);
+		_openFileOrigin = request.fileOrigin();
+		_gallery = request.gallery();
 		assignMediaPointer(photo);
 
 		displayPhoto(photo);
@@ -4839,6 +4938,8 @@ void OverlayWidget::show(OpenRequest request) {
 		}
 
 		clearControlsState();
+		_openFileOrigin = request.fileOrigin();
+		_gallery = request.gallery();
 
 		_streamingStartPaused = false;
 		if (call) {
@@ -5835,6 +5936,8 @@ void OverlayWidget::restartAtProgress(float64 progress) {
 void OverlayWidget::restartAtSeekPosition(crl::time position) {
 	Expects(_streamed != nullptr);
 
+	// videoStart already reports the position of a new document
+	const auto reportSeek = _smtcSink && (_smtcDocument == _document);
 	if (videoShown()) {
 		_streamed->instance.saveFrameToCover();
 		const auto saved = base::take(_rotation);
@@ -5881,6 +5984,9 @@ void OverlayWidget::restartAtSeekPosition(crl::time position) {
 	_streamed->pausedBySeek = false;
 
 	updatePlaybackState();
+	if (reportSeek) {
+		_smtcSink->videoSeeked();
+	}
 }
 
 void OverlayWidget::playbackControlsSeekProgress(crl::time position) {
@@ -6367,9 +6473,14 @@ void OverlayWidget::refreshSystemMediaControls() {
 		.artist = channel ? filename : _fromName,
 		.position = std::max(state.position, int64(0)),
 		.duration = std::max(state.length, int64(0)),
+		.speed = _streamed->instance.speed(),
 		.playing = (!player.paused() && !player.finished()),
 		.nextAvailable = _rightNavVisible,
 		.previousAvailable = _leftNavVisible,
+		.seekable = !_stories,
+		.speedControllable = (_streamed->controls != nullptr)
+			&& !_stories
+			&& Media::Audio::SupportsSpeedControl(),
 	};
 	if (_smtcDocument != _document) {
 		_smtcDocument = _document;
@@ -6463,6 +6574,22 @@ void OverlayWidget::smtcSeek(crl::time position) {
 	_streamingStartPaused = _streamed->instance.player().paused();
 	restartAtSeekPosition(position);
 	activateControls();
+}
+
+void OverlayWidget::smtcSetVolume(float64 volume) {
+	if (_streamed && _streamed->controls) {
+		_streamed->controls->updatePlaybackVolume(volume);
+	} else {
+		playbackControlsVolumeChanged(volume);
+	}
+	playbackControlsVolumeChangeFinished();
+}
+
+void OverlayWidget::smtcSetSpeed(float64 speed) {
+	if (_streamed && _streamed->controls && !_stories && !_speedBoostActive) {
+		_streamed->controls->updatePlaybackSpeed(speed);
+		updatePlaybackState();
+	}
 }
 
 void OverlayWidget::validatePhotoImage(Image *image, bool blurred) {
@@ -8015,7 +8142,14 @@ OverlayWidget::Entity OverlayWidget::entityForItemId(const FullMsgId &itemId) co
 }
 
 OverlayWidget::Entity OverlayWidget::entityByIndex(int index) const {
-	if (_instantViewMediaData) {
+	if (_gallery) {
+		if (index >= 0 && index < _gallery->media.size()) {
+			const auto entity = [](auto item) {
+				return Entity{ item };
+			};
+			return v::match(_gallery->media[index], entity);
+		}
+	} else if (_instantViewMediaData) {
 		return entityForInstantViewMedia(index);
 	} else if (_sharedMediaData) {
 		return entityForSharedMedia(index);
@@ -8033,6 +8167,7 @@ void OverlayWidget::setContext(
 		ItemContext,
 		not_null<PeerData*>,
 		StoriesContext> context) {
+	_screenshotProtectionLifetime.destroy();
 	if (const auto item = std::get_if<ItemContext>(&context)) {
 		if (_message != item->item) {
 			checkSingleViewMediaBurn();
@@ -8087,7 +8222,23 @@ void OverlayWidget::setContext(
 	}
 	_user = _peer ? _peer->asUser() : nullptr;
 	++_displayGeneration;
-	refreshScreenshotProtection();
+	if (_history) {
+		Data::AllowsForwardingValue(
+			_history->peer
+		) | rpl::on_next([=] {
+			refreshScreenshotProtection();
+		}, _screenshotProtectionLifetime);
+	} else {
+		refreshScreenshotProtection();
+	}
+	if (_message) {
+		_message->history()->owner().itemDataChanges(
+		) | rpl::filter(
+			rpl::mappers::_1 == _message
+		) | rpl::on_next([=] {
+			refreshScreenshotProtection();
+		}, _screenshotProtectionLifetime);
+	}
 }
 
 void OverlayWidget::setStoriesPeer(PeerData *peer) {
@@ -9146,8 +9297,11 @@ Window::SessionController *OverlayWidget::findWindow(bool switchTo) const {
 
 // #TODO unite and check
 void OverlayWidget::clearBeforeHide() {
+	_screenshotProtectionLifetime.destroy();
 	checkSingleViewMediaBurn();
 	_message = nullptr;
+	_gallery = nullptr;
+	_openFileOrigin = {};
 	_sharedMedia = nullptr;
 	_sharedMediaData = std::nullopt;
 	_sharedMediaDataKey = std::nullopt;
@@ -9241,7 +9395,24 @@ void OverlayWidget::updateSaveMsg() {
 
 void OverlayWidget::findCurrent() {
 	using namespace rpl::mappers;
-	if (_instantViewMediaData) {
+	if (_gallery) {
+		const auto photo = [=](not_null<PhotoData*> data) {
+			return data == _photo;
+		};
+		const auto document = [=](not_null<DocumentData*> data) {
+			return data == _document;
+		};
+		const auto current = [&](const GalleryMedia &item) {
+			return v::match(item, photo, document);
+		};
+		const auto &items = _gallery->media;
+		const auto i = ranges::find_if(items, current);
+		_index = (i != end(items))
+			? std::make_optional(int(i - begin(items)))
+			: std::nullopt;
+		_fullIndex = _index;
+		_fullCount = items.size();
+	} else if (_instantViewMediaData) {
 		const auto key = instantViewMediaKey();
 		const auto &items = *_instantViewMediaData;
 		const auto i = key

@@ -1996,7 +1996,7 @@ private:
 			return;
 		}
 		_editor = editor;
-		const auto config = Ui::LocationPicker::Config(_session);
+		const auto config = Ui::ResolveMapsConfig(_session);
 		if (!Ui::LocationPicker::Available(config)) {
 			return;
 		}
@@ -2008,12 +2008,12 @@ private:
 			.chooseLabel = tr::lng_maps_point_send(),
 			.callback = [weak, editorPointer](
 					::Data::LocationPoint point,
-					QString address) {
+					::Core::GeoAddress address) {
 				if (const auto session = weak.get()) {
 					session->applyMapSelection(
 						editorPointer,
 						point,
-						std::move(address));
+						std::move(address.name));
 				}
 			},
 			.quit = [] { Shortcuts::Launch(Shortcuts::Command::Quit); },

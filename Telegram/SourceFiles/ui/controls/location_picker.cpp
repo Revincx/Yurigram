@@ -14,10 +14,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "lang/lang_instance.h"
 #include "lang/lang_keys.h"
 #include "lottie/lottie_icon.h"
-#include "main/session/session_show.h"
 #include "main/main_app_config.h"
 #include "main/main_session.h"
-#include "mtproto/mtproto_config.h"
 #include "ui/chat/attach/attach_bot_webview.h"
 #include "ui/effects/radial_animation.h"
 #include "ui/widgets/labels.h"
@@ -344,8 +342,19 @@ LocationPicker::LocationPicker(Descriptor &&descriptor)
 	setup(descriptor);
 }
 
-LocationPickerConfig LocationPicker::Config(not_null<Main::Session*> session) {
-	auto map = session->appConfig().get<base::flat_map<QString, QString>>(
+bool LocationPicker::Available(const LocationPickerConfig &config) {
+#ifdef _DEBUG
+	return true;
+#endif
+	const auto &availability = Core::CachedWebviewAvailability();
+	return availability.customSchemeRequests
+		&& availability.customReferer
+		&& !config.mapsToken.isEmpty();
+}
+
+LocationPickerConfig ResolveMapsConfig(not_null<Main::Session*> session) {
+	const auto &appConfig = session->appConfig();
+	auto map = appConfig.get<base::flat_map<QString, QString>>(
 		u"tdesktop_config_map"_q,
 		base::flat_map<QString, QString>());
 	auto result = LocationPickerConfig{
@@ -359,16 +368,6 @@ LocationPickerConfig LocationPicker::Config(not_null<Main::Session*> session) {
 		result.geoToken = u"pk.eyJ1Ijoiam9obi1wcmVzdG9uIiwiYSI6ImNseWg0OWpvNTAwa3AycnF5ZDM3a2dkYmUifQ.n12eA4c3AygrB9yinAp2Ww"_q;
 	}
 	return result;
-}
-
-bool LocationPicker::Available(const LocationPickerConfig &config) {
-#ifdef _DEBUG
-	return true;
-#endif
-	const auto &availability = Core::CachedWebviewAvailability();
-	return availability.customSchemeRequests
-		&& availability.customReferer
-		&& !config.mapsToken.isEmpty();
 }
 
 void LocationPicker::setup(const Descriptor &descriptor) {
@@ -512,14 +511,18 @@ void LocationPicker::setupWebview() {
 				// Another send can be handled before the queued close() runs.
 				const auto onstack = base::take(_callback);
 				if (onstack && point) {
-					onstack(*point, _geocoderAddress.current());
+					auto address = _geocoderFull;
+					address.name = _geocoderAddress.current();
+					onstack(*point, std::move(address));
 				}
 				close();
 			} else if (event == u"move_start"_q) {
 				if (const auto now = _geocoderAddress.current()
 					; !now.isEmpty()) {
 					_geocoderSavedAddress = now;
+					_geocoderSavedFull = _geocoderFull;
 					_geocoderAddress = QString();
+					_geocoderFull = {};
 				}
 				base::take(_geocoderResolvePostponed);
 				_geocoderResolveTimer.cancel();
@@ -533,6 +536,7 @@ void LocationPicker::setupWebview() {
 				if (AreTheSame(_geocoderResolvingFor, location)
 					&& !_geocoderSavedAddress.isEmpty()) {
 					_geocoderAddress = base::take(_geocoderSavedAddress);
+					_geocoderFull = base::take(_geocoderSavedFull);
 					_geocoderResolveTimer.cancel();
 				} else {
 					_geocoderResolvePostponed = location;
@@ -643,7 +647,9 @@ void LocationPicker::resolveAddress(Core::GeoLocation location) {
 	const auto done = [=](Core::GeoAddress address) {
 		if (!AreTheSame(_geocoderResolvingFor, location)) {
 			return;
-		} else if (address) {
+		}
+		_geocoderFull = address;
+		if (address) {
 			_geocoderAddress = address.name;
 		} else {
 			_geocoderAddress = u"(%1, %2)"_q

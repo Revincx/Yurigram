@@ -15,10 +15,10 @@ blindly: refine it into the smallest independently shippable and independently
 independently reviewable product boundaries.
 
 Each replacement must have one useful outcome, a direct acceptance oracle, and
-enough self-contained context to run without this routing session. Split at
+enough self-contained context to run without this routing session. Cut at the
 network, persistence, engine, ownership/lifetime, lifecycle, UI, platform, or
-evidence boundaries when they can stand on their own. Keep inseparable APIs and
-their only callers together. Add a final integration task only when integration
+evidence boundary that best separates the work when it can stand on its own.
+Keep inseparable APIs and their only callers together. Add a final integration task only when integration
 has behavior not already proved by the component tasks.
 
 Preserve the source task's project by default. A replacement may leave that

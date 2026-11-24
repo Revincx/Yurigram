@@ -9,6 +9,7 @@ on:
       - private-canary
       - 'private-ci/**'
       - 'private-ci-*'
+      - 'win7-gate-*'
     paths-ignore:
       - 'docs/**'
       - '**.md'
@@ -193,13 +194,14 @@ jobs:
         if: env.ONLY_CACHE == 'false'
         run: |
           filePath="out/Release/Yurigram"
-          if test -f "$filePath"; then
+          helperPath="out/Release/TelegramHelpers/TelegramWidgetHelper"
+          if test -f "$filePath" && test -x "$helperPath"; then
             echo "Build successfully done! :)"
 
             size=$(stat -c %s "$filePath")
             echo "File size of ${filePath}: ${size} Bytes."
           else
-            echo "Build error, output file does not exist."
+            echo "Build error, Yurigram or TelegramWidgetHelper is missing."
             exit 1
           fi
 
@@ -208,4 +210,6 @@ jobs:
         name: Upload artifact.
         with:
           name: ${{ env.ARTIFACT_NAME }}
-          path: out/Release/Yurigram
+          path: |
+            out/Release/Yurigram
+            out/Release/TelegramHelpers/TelegramWidgetHelper

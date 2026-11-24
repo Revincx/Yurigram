@@ -71,7 +71,7 @@ public:
 		bool invertCaption,
 		Fn<void()> saved,
 		uint64 botUse = 0);
-	static void StartPhotoEdit(
+	static void StartMediaEdit(
 		not_null<Window::SessionController*> controller,
 		std::shared_ptr<Data::PhotoMedia> media,
 		FullMsgId itemId,

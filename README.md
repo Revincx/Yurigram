@@ -105,7 +105,7 @@ Then your language translation filename is `de.json` or something like that.
 
 ## Build instructions
 
-* [Windows (32-bit and 64-bit)][win]
+* [Windows][win]
 * [macOS][mac]
 * [GNU/Linux using Docker][linux]
 

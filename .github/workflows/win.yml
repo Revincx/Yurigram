@@ -49,6 +49,20 @@ jobs:
         shell: cmd
 
     steps:
+      - name: Clean up preinstalled software.
+        shell: pwsh
+        run: |
+          $before = (Get-PSDrive C).Free / 1GB
+          Get-Service docker -ErrorAction SilentlyContinue | Stop-Service -ErrorAction SilentlyContinue
+          wsl --shutdown 2> $null
+          Remove-Item "C:\Android\android-sdk", "C:\Program Files\dotnet", "C:\Miniconda", "C:\msys64", "$env:USERPROFILE\.cargo", "$env:USERPROFILE\.rustup", "$env:LOCALAPPDATA\Docker", "C:\ProgramData\DockerDesktop", "C:\Program Files\PostgreSQL", "C:\PostgreSQL", "C:\Program Files\MongoDB", "C:\Program Files\MySQL" -Recurse -Force -ErrorAction SilentlyContinue
+          Remove-Item "C:\ghcup", "C:\cabal", "C:\Program Files\LLVM", "C:\vcpkg", "C:\tools\kotlinc", "C:\tools\php", "C:\tools\Apache24", "C:\tools\nginx-*", "C:\selenium", "C:\SeleniumWebDrivers", "C:\Program Files\R", "C:\Program Files (x86)\R", "C:\rtools*", "C:\Program Files\Google\Chrome*", "C:\Program Files (x86)\Google\Chrome*", "C:\Program Files\Mozilla Firefox*", "C:\ProgramData\Package Cache" -Recurse -Force -ErrorAction SilentlyContinue
+          # The _Instances registry is how vswhere finds Visual Studio.
+          Get-ChildItem "C:\ProgramData\Microsoft\VisualStudio\Packages" -Exclude _Instances -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+          Remove-Item C:\hostedtoolcache\windows\Go*, C:\hostedtoolcache\windows\Ruby*, C:\hostedtoolcache\windows\PyPy*, C:\hostedtoolcache\windows\Java_*, C:\hostedtoolcache\windows\NuGet* -Recurse -Force -ErrorAction SilentlyContinue
+          Write-Host ('{0:N1} GB -> {1:N1} GB free' -f $before, ((Get-PSDrive C).Free / 1GB))
+          exit 0
+
       - name: Prepare directories.
         run: |
           if "${{ matrix.arch }}"=="x64" (
@@ -157,7 +171,7 @@ jobs:
       - name: Libraries.
         id: build-libs
         run: |
-          %TBUILD%\%REPO_NAME%\Telegram\build\prepare\win.bat skip-debug skip-dump-syms silent ${{ matrix.qt }}
+          %TBUILD%\%REPO_NAME%\Telegram\build\prepare\win.bat skip-debug skip-dump-syms silent
 
       - name: Read configuration matrix.
         shell: bash
@@ -229,7 +243,6 @@ jobs:
           call configure.bat ^
           %TDESKTOP_BUILD_GENERATOR% ^
           %TDESKTOP_BUILD_ARCH% ^
-          ${{ matrix.qt }} ^
           %TDESKTOP_BUILD_API% ^
           -D CMAKE_C_FLAGS="/WX" ^
           -D CMAKE_CXX_FLAGS="/WX" ^
@@ -249,6 +262,9 @@ jobs:
           mkdir artifact
           move %OUT%\Yurigram.exe artifact/
           copy /Y "%OUT%\Updater.exe" artifact\
+          if errorlevel 1 exit /b 1
+          mkdir "artifact\modules\${{ matrix.arch }}"
+          copy /Y "%OUT%\modules\${{ matrix.arch }}\TelegramWidgetHelper.exe" "artifact\modules\${{ matrix.arch }}\"
           if errorlevel 1 exit /b 1
 
       - uses: actions/upload-artifact@v7
@@ -282,6 +298,9 @@ jobs:
           New-Item -ItemType Directory -Path $payload, $artifact | Out-Null
           Copy-Item -LiteralPath 'artifact\Yurigram.exe' -Destination "$payload\Telegram.exe"
           Copy-Item -LiteralPath 'artifact\Updater.exe' -Destination "$payload\Updater.exe"
+          $helper = 'modules/${{ matrix.arch }}/TelegramWidgetHelper.exe'
+          New-Item -ItemType Directory -Path "$payload/modules/${{ matrix.arch }}" | Out-Null
+          Copy-Item -LiteralPath "artifact/$helper" -Destination "$payload/$helper"
 
           $keyFile = Join-Path $env:RUNNER_TEMP 'yurigram-update-release-private.pem'
           try {
@@ -290,7 +309,7 @@ jobs:
             Push-Location $payload
             try {
               & "$repo\out\Release\Packer.exe" `
-                -path Telegram.exe -path Updater.exe `
+                -path Telegram.exe -path Updater.exe -path $helper `
                 -target $env:UPDATE_TARGET -version $version `
                 -channel stable -keys-loc "$repo\Telegram\Resources\update" `
                 -local-key $keyFile -local-key-id $env:UPDATE_SIGNING_KEY_ID
