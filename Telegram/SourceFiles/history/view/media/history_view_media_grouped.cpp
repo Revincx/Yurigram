@@ -145,8 +145,13 @@ QSize GroupedMedia::countOptimalSize() {
 	std::vector<QSize> sizes;
 	const auto partsCount = _parts.size();
 	sizes.reserve(partsCount);
+	const auto minWidth = (_parent->media() == this
+		&& !IsHostedInstantViewMedia(_parent))
+		? std::min(_parent->minWidthForMedia(), st::historyGroupWidthMax)
+		: 0;
 	auto maxWidth = 0;
 	if (_mode == Mode::Column) {
+		maxWidth = minWidth;
 		for (const auto &part : _parts) {
 			const auto &media = part.content;
 			media->setBubbleRounding(bubbleRounding());
@@ -184,6 +189,15 @@ QSize GroupedMedia::countOptimalSize() {
 		accumulate_max(minHeight, item.geometry.y() + item.geometry.height());
 		_parts[i].initialGeometry = item.geometry;
 		_parts[i].sides = item.sides;
+	}
+
+	if (_mode == Mode::Grid) {
+		_gridLayoutWidth = maxWidth;
+		if (minWidth > maxWidth) {
+			const auto factor = minWidth / float64(_gridLayoutWidth);
+			minHeight = int(base::SafeRound(minHeight * factor));
+			maxWidth = minWidth;
+		}
 	}
 
 	if (_mode == Mode::Column
@@ -225,7 +239,7 @@ QSize GroupedMedia::countCurrentSize(int newWidth) {
 		newHeight = top;
 	} else {
 		const auto initialSpacing = st::historyGroupSkip;
-		const auto factor = newWidth / float64(maxWidth());
+		const auto factor = newWidth / float64(_gridLayoutWidth);
 		const auto scale = [&](int value) {
 			return int(base::SafeRound(value * factor));
 		};

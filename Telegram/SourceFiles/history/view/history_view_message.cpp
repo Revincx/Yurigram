@@ -97,6 +97,10 @@ constexpr auto kLineHeightAppearDuration = crl::time(100);
 constexpr auto kLineHeightAppearFinalDuration = crl::time(60);
 constexpr auto kMinWidthAppearDuration = crl::time(160);
 
+[[nodiscard]] int BottomInfoHorizontalPadding() {
+	return rect::m::sum::h(st::msgPadding) + 2 * st::msgDateDelta.x();
+}
+
 [[nodiscard]] DocumentId FromNameVerificationId(PeerData *from) {
 	const auto details = from ? from->botVerifyDetails() : nullptr;
 	return details ? details->iconId : 0;
@@ -1543,6 +1547,10 @@ QSize Message::performCountOptimalSize() {
 		auto mediaOnTop = (mediaDisplayed && media->isBubbleTop()) || (entry && entry->isBubbleTop());
 		maxWidth = textualWidth;
 		auto nonTextMax = 0;
+		if (const auto infoBubbleWidth = bottomInfoBubbleWidth()) {
+			accumulate_max(maxWidth, infoBubbleWidth);
+			accumulate_max(nonTextMax, infoBubbleWidth);
+		}
 		if (isCommentsRootView()) {
 			maxWidth = std::max(maxWidth, st::msgMaxWidth);
 			accumulate_max(nonTextMax, st::msgMaxWidth);
@@ -5593,9 +5601,11 @@ void Message::validateForwardedNameText(HistoryItem *item) const {
 }
 
 bool Message::updateBottomInfo() {
-	const auto wasInfo = _bottomInfo.currentSize();
-	_bottomInfo.update(BottomInfoDataFromMessage(this), width());
-	return (_bottomInfo.currentSize() != wasInfo);
+	const auto wasOptimal = _bottomInfo.optimalSize();
+	const auto wasCurrent = _bottomInfo.currentSize();
+	_bottomInfo.update(BottomInfoDataFromMessage(this));
+	return _bottomInfo.optimalSize() != wasOptimal
+		|| _bottomInfo.currentSize() != wasCurrent;
 }
 
 void Message::itemDataChanged() {
@@ -5985,6 +5995,9 @@ int Message::minWidthForMedia() const {
 		? 0
 		: infoWidth()
 			+ 2 * (st::msgDateImgDelta + st::msgDateImgPadding.x());
+	if (drawBubble()) {
+		accumulate_max(result, bottomInfoBubbleWidth());
+	}
 	const auto views = data()->Get<HistoryMessageViews>();
 	if (data()->repliesAreComments() && !views->replies.text.isEmpty()) {
 		const auto limit = HistoryMessageViews::kMaxRecentRepliers;
@@ -6636,6 +6649,10 @@ QRect Message::countGeometry() const {
 	}
 	accumulate_min(contentWidth, maxWidth());
 	accumulate_min(contentWidth, int(_bubbleWidthLimit));
+	const auto minInfoWidth = (drawBubble()
+		&& (!mediaDisplayed || !media->enforceBubbleWidth()))
+		? std::min(contentWidth, bottomInfoBubbleWidth())
+		: 0;
 	if (mediaWidth < contentWidth) {
 		const auto textualWidth = bubbleTextualWidth();
 		if (mediaWidth < textualWidth
@@ -6656,6 +6673,7 @@ QRect Message::countGeometry() const {
 			accumulate_min(contentWidth, shrunk);
 		}
 	}
+	accumulate_max(contentWidth, minInfoWidth);
 	if (contentWidth < availableWidth
 		&& delegate()->elementChatMode() != ElementChatMode::Wide) {
 		if (outbg) {
@@ -6748,9 +6766,7 @@ int Message::resizeContentGetHeight(int newWidth) {
 		_fromNameVersion = 0;
 		previousInBlocksChanged();
 
-		const auto size = _bottomInfo.currentSize();
-		_bottomInfo.update(BottomInfoDataFromMessage(this), newWidth);
-		if (size != _bottomInfo.currentSize()) {
+		if (updateBottomInfo()) {
 			// maxWidth may have changed, full recount required.
 			setPendingResize();
 			return resizeGetHeight(newWidth);
@@ -6788,6 +6804,16 @@ int Message::resizeContentGetHeight(int newWidth) {
 			mediaDisplayed ? media->bubbleWidthLimit() : 0,
 		});
 	accumulate_min(contentWidth, int(_bubbleWidthLimit));
+	const auto infoBubbleWidth = (bubble
+		&& (!mediaDisplayed || !media->enforceBubbleWidth()))
+		? bottomInfoBubbleWidth()
+		: 0;
+	const auto minInfoWidth = std::min(contentWidth, infoBubbleWidth);
+	if (infoBubbleWidth) {
+		// Media may reserve space based on the current bottom info width.
+		_bottomInfo.resizeGetHeight(
+			contentWidth - BottomInfoHorizontalPadding());
+	}
 	const auto textualWidth = bubbleTextualWidth();
 	if (mediaDisplayed) {
 		media->resizeGetHeight(contentWidth);
@@ -6813,6 +6839,7 @@ int Message::resizeContentGetHeight(int newWidth) {
 			}
 		}
 	}
+	accumulate_max(contentWidth, minInfoWidth);
 	const auto bottomInfoWidth = std::max(
 		contentWidth - st::msgPadding.left() - st::msgPadding.right(),
 		1);
@@ -6836,10 +6863,10 @@ int Message::resizeContentGetHeight(int newWidth) {
 	}
 
 	const auto reactionsInBubble = _reactions && embedReactionsInBubble();
-	const auto bottomInfoHeight = _bottomInfo.resizeGetHeight(
-		std::min(
-			_bottomInfo.maxWidth(),
-			bottomInfoWidth - 2 * st::msgDateDelta.x()));
+	const auto bottomInfoHeight = infoBubbleWidth
+		? _bottomInfo.height()
+		: _bottomInfo.resizeGetHeight(
+			bottomInfoWidth - 2 * st::msgDateDelta.x());
 
 	auto newHeight = minHeight();
 
@@ -7297,6 +7324,12 @@ void Message::textAppearHeightCallback() {
 		repaint();
 	}
 	textAppearValidate();
+}
+
+int Message::bottomInfoBubbleWidth() const {
+	return needInfoDisplay()
+		? _bottomInfo.maxWidth() + BottomInfoHorizontalPadding()
+		: 0;
 }
 
 int Message::bottomInfoHeight() const {

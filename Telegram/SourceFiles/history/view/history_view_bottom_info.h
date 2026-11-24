@@ -69,7 +69,7 @@ public:
 	BottomInfo(not_null<::Data::Reactions*> reactionsOwner, Data &&data);
 	~BottomInfo();
 
-	void update(Data &&data, int availableWidth);
+	void update(Data &&data);
 
 	[[nodiscard]] int firstLineWidth() const;
 	[[nodiscard]] bool isWide() const;
@@ -99,6 +99,7 @@ private:
 
 	void layout();
 	void layoutDateText();
+	void layoutAuthorDateText(const QString &name);
 	void layoutViewsText();
 	void layoutForwardsText();
 	void layoutRepliesText();
@@ -126,13 +127,19 @@ private:
 
 	const not_null<::Data::Reactions*> _reactionsOwner;
 	Data _data;
+	QString _dateText;
 	Ui::Text::String _authorEditedDate;
 	Ui::Text::String _views;
 	Ui::Text::String _forwards;
 	Ui::Text::String _replies;
 	std::unique_ptr<Effect> _effect;
 	mutable ClickHandlerPtr _replayLink;
+	int _availableWidth = -1;
+	int _preferredAuthorDateWidth = 0;
+	int _preferredAuthorWidth = 0;
+	int _laidOutAuthorWidth = 0;
 	int _effectMaxWidth = 0;
+	int _firstLineWidth = 0;
 	bool _authorElided = false;
 
 };
