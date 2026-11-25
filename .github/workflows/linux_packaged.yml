@@ -132,6 +132,7 @@ jobs:
             -e CONFIG=${CONFIG:-Release} \
             ${{ env.IMAGE_TAG }} \
             /usr/src/tdesktop/Telegram/build/docker/centos_env/build.sh \
+            -D CMAKE_INSTALL_PREFIX=/usr \
             -D DESKTOP_APP_DISABLE_AUTOUPDATE=ON \
             -D DESKTOP_APP_USE_PANGO=OFF \
             -D TDESKTOP_API_ID=${{ secrets.API_ID }} \
@@ -144,10 +145,10 @@ jobs:
             -u ${{ env.USERFLAGS }} \
             -v "$PWD/${{ env.PACKAGE_NAME }}:/usr/src/tdesktop" \
             -e CONFIG=${CONFIG:-Release} \
-            -e DESTDIR="/usr/src/tdesktop" \
+            -e DESTDIR=/usr/src/tdesktop/pkg \
             -w /usr/src/tdesktop/Telegram \
             ${{ env.IMAGE_TAG }} \
-            cmake --install /usr/src/tdesktop/out --config "${CONFIG:-Release}" --prefix /pkg/usr
+            cmake --install /usr/src/tdesktop/out --config "${CONFIG:-Release}"
           
           tar -czvf ${{ env.PACKAGE_NAME }}-${{ env.REPO_TAG }}-${{ env.ARCH }}.tar.gz -C ${{ env.PACKAGE_NAME }}/pkg .
 
