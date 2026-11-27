@@ -4,6 +4,8 @@ set -Eeuo pipefail
 
 repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 output_dir="${repo_root}/out"
+runtime_dir="${output_dir}/debug"
+widget_helper="${runtime_dir}/libexec/TelegramDesktop/TelegramWidgetHelper"
 deps_dir="${output_dir}/deps"
 tdlib_build_dir="${output_dir}/tde2e-build"
 tdlib_source_dir="${TDLIB_SOURCE_DIR:-${repo_root}/../yurigram-pkgbuild/src/telegram-tdlib}"
@@ -44,14 +46,19 @@ cmake --install "${tdlib_build_dir}"
 
 cmake -S "${repo_root}" -B "${output_dir}" -G Ninja \
 	-DCMAKE_BUILD_TYPE=Debug \
+	-DCMAKE_RUNTIME_OUTPUT_DIRECTORY="${runtime_dir}/bin" \
 	-DCMAKE_PREFIX_PATH="${deps_dir}" \
 	-DCMAKE_INTERPROCEDURAL_OPTIMIZATION=OFF \
 	-DCMAKE_EXE_LINKER_FLAGS="${mold_linker_flag}" \
 	-DTDESKTOP_API_ID="${API_ID}" \
 	-DTDESKTOP_API_HASH="${API_HASH}" \
 	-DDESKTOP_APP_DISABLE_AUTOUPDATE=ON \
+	-DDESKTOP_APP_DISABLE_PRIVATE_QT_API=OFF \
 	-DDESKTOP_APP_USE_PACKAGED=ON \
-    -DDESKTOP_APP_USE_PANGO=OFF \
+	-DDESKTOP_APP_SPECIAL_TARGET= \
+	-DDESKTOP_APP_USE_PANGO=OFF \
+	-DCMAKE_INSTALL_BINDIR=bin \
+	-DCMAKE_INSTALL_LIBEXECDIR=libexec \
 	-DCMAKE_JOB_POOLS="compile=10;link=12" \
 	-DCMAKE_JOB_POOL_COMPILE=compile \
 	-DCMAKE_JOB_POOL_LINK=link \
@@ -59,4 +66,7 @@ cmake -S "${repo_root}" -B "${output_dir}" -G Ninja \
 
 cmake --build "${output_dir}" --target Telegram --parallel
 
-echo "Debug binary: ${output_dir}/yurigram"
+[[ -f "${widget_helper}" && -x "${widget_helper}" ]] \
+	|| bail "Widget helper is missing or is not executable: ${widget_helper}"
+echo "Debug binary: ${runtime_dir}/bin/yurigram"
+echo "Widget helper: ${widget_helper}"
