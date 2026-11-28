@@ -28,6 +28,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "settings/sections/settings_advanced.h"
 #include "settings/settings_intro.h"
 #include "storage/localstorage.h"
+#include "test/test_agent.h"
 #include "ui/layers/box_content.h"
 #include "window/window_controller.h"
 #include "window/window_session_controller.h"
@@ -1012,7 +1013,9 @@ void Updater::start(bool forceWait) {
 	}
 
 	_timer.cancel();
-	if (!cAutoUpdate() || _action != Action::Waiting) {
+	if (!cAutoUpdate()
+		|| _action != Action::Waiting
+		|| Test::SuppressUpdateChecks()) {
 		return;
 	}
 

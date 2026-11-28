@@ -7,13 +7,14 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "iv/iv_controller.h"
 
-#include "base/call_delayed.h"
-#include "base/event_filter.h"
 #include "base/platform/base_platform_info.h"
 #include "base/qt/qt_key_modifiers.h"
+#include "base/call_delayed.h"
+#include "base/event_filter.h"
 #include "base/qt_signal_producer.h"
 #include "core/file_utilities.h"
 #include "lang/lang_keys.h"
+#include "styles/palette.h"
 #include "ui/chat/attach/attach_bot_webview.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/labels.h"
@@ -24,11 +25,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "webview/webview_data_stream_memory.h"
 #include "webview/webview_embed.h"
 #include "webview/webview_interface.h"
-#include "styles/palette.h"
+#include "window/themes/window_theme.h"
+
 #include "styles/style_iv.h"
 #include "styles/style_payments.h"
 #include "styles/style_window.h"
-#include "window/themes/window_theme.h"
 
 #include <QtCore/QFile>
 #include <QtCore/QJsonDocument>
