@@ -259,7 +259,8 @@ Widget::Widget(
 , _chatsFilterForTopBarSuggestion(controller->activeChatsFilterCurrent())
 , _scroll(this)
 , _scrollToTop(_scroll, st::dialogsToUp)
-, _stories((_layout != Layout::Child)
+, _stories((_layout != Layout::Child
+	&& !EnhancedSettings::Get(EnhancedSettings::Option::HideStories))
 	? std::make_unique<Stories::List>(
 		this,
 		st::dialogsStoriesList,
@@ -1589,9 +1590,6 @@ void Widget::setupMainMenuToggle() {
 }
 
 void Widget::setupStories() {
-	if (EnhancedSettings::Get(EnhancedSettings::Option::HideStories)) {
-		return;
-	}
 	_stories->verticalScrollEvents(
 	) | rpl::on_next([=](not_null<QWheelEvent*> e) {
 		_scroll->viewportEvent(e);
@@ -1667,7 +1665,7 @@ void Widget::setupStories() {
 			storiesToggleExplicitExpand(false);
 		}
 		updateTopBarActionsPosition();
-	}, lifetime());
+	}, _stories->lifetime());
 
 	_stories->collapsedGeometryChanged(
 	) | rpl::on_next([=] {
@@ -1782,7 +1780,8 @@ void Widget::setupAddStory() {
 }
 
 void Widget::storiesToggleExplicitExpand(bool expand) {
-	if (EnhancedSettings::Get(EnhancedSettings::Option::HideStories)) {
+	if (EnhancedSettings::Get(EnhancedSettings::Option::HideStories)
+		&& (expand || !_storiesExplicitExpand)) {
 		return;
 	}
 	if (_storiesExplicitExpand == expand) {
@@ -2317,7 +2316,7 @@ void Widget::changeOpenedFolder(Data::Folder *folder, anim::type animated) {
 		controller()->closeForum();
 		_openedFolder = folder;
 		_inner->changeOpenedFolder(folder);
-		if (!EnhancedSettings::Get(EnhancedSettings::Option::HideStories) && _stories) {
+		if (_stories) {
 			_stories->setShowTitle(folder != nullptr);
 			storiesExplicitCollapse();
 		}
@@ -2856,9 +2855,6 @@ void Widget::stopWidthAnimation() {
 }
 
 void Widget::updateStoriesVisibility(anim::type animated) {
-	if (EnhancedSettings::Get(EnhancedSettings::Option::HideStories)) {
-		_stories = nullptr;
-	}
 	updateTopBarActionsVisibility(animated);
 	if (!_stories) {
 		return;
@@ -2870,7 +2866,9 @@ void Widget::updateStoriesVisibility(anim::type animated) {
 			&& _subsectionTopBar->searchMode());
 	const auto pulledDown = _scroll->position().overscroll
 		< -st::dialogsFilterSkip;
-	const auto hiddenInstant = _showAnimation
+	const auto hiddenInstant = EnhancedSettings::Get(
+		EnhancedSettings::Option::HideStories)
+		|| _showAnimation
 		|| _openedForum
 		|| _openedCommunity
 		|| showingSuggestionsDuringWidthAnimation()
@@ -5096,13 +5094,16 @@ void Widget::updateTopBarActionsVisibility(anim::type animated) {
 		|| showingSuggestionsDuringWidthAnimation()
 		|| _childList;
 	const auto hiddenAnimated = searchHidesTopBarContent();
-	const auto hasStories = _stories && !_stories->empty();
+	const auto hideStories = EnhancedSettings::Get(
+		EnhancedSettings::Option::HideStories);
+	const auto hasStories = !hideStories && _stories && !_stories->empty();
 	const auto lockHiddenInstant = hiddenInstant
 		|| !session().domain().local().hasLocalPasscode()
 		|| (hasStories
 			&& _scroll->position().overscroll
 				< -st::dialogsFilterSkip);
 	const auto storyHiddenInstant = hiddenInstant
+		|| hideStories
 		|| !_stories
 		|| hasStories
 		|| !session().data().stories().sourcesKnown(
@@ -5771,8 +5772,7 @@ Widget::~Widget() {
 
 	// Destroying a row of _innerList removes it from the layout, resizing
 	// the layout and firing _scroll position updates into subscriptions
-	// that live in lifetime() and die after most of the fields, like the
-	// one from setupStories that uses the already destroyed _stories.
+	// that live in lifetime() and die after most of the fields.
 	//
 	// So destroy the whole scroll now, while all the fields are alive.
 	_scroll.destroy();
