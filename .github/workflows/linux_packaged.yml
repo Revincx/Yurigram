@@ -133,7 +133,9 @@ jobs:
             ${{ env.IMAGE_TAG }} \
             /usr/src/tdesktop/Telegram/build/docker/centos_env/build.sh \
             -D CMAKE_INSTALL_PREFIX=/usr \
+            -D CMAKE_INSTALL_LIBEXECDIR=lib \
             -D DESKTOP_APP_DISABLE_AUTOUPDATE=ON \
+            -D DESKTOP_APP_USE_PACKAGED=ON \
             -D DESKTOP_APP_USE_PANGO=OFF \
             -D TDESKTOP_API_ID=${{ secrets.API_ID }} \
             -D TDESKTOP_API_HASH=${{ secrets.API_HASH }}

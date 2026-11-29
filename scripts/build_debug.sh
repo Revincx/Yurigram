@@ -5,7 +5,7 @@ set -Eeuo pipefail
 repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 output_dir="${repo_root}/out"
 runtime_dir="${output_dir}/debug"
-widget_helper="${runtime_dir}/libexec/TelegramDesktop/TelegramWidgetHelper"
+widget_helper="${runtime_dir}/lib/Yurigram/TelegramWidgetHelper"
 deps_dir="${output_dir}/deps"
 tdlib_build_dir="${output_dir}/tde2e-build"
 tdlib_source_dir="${TDLIB_SOURCE_DIR:-${repo_root}/../yurigram-pkgbuild/src/telegram-tdlib}"
@@ -58,7 +58,7 @@ cmake -S "${repo_root}" -B "${output_dir}" -G Ninja \
 	-DDESKTOP_APP_SPECIAL_TARGET= \
 	-DDESKTOP_APP_USE_PANGO=OFF \
 	-DCMAKE_INSTALL_BINDIR=bin \
-	-DCMAKE_INSTALL_LIBEXECDIR=libexec \
+	-DCMAKE_INSTALL_LIBEXECDIR=lib \
 	-DCMAKE_JOB_POOLS="compile=10;link=12" \
 	-DCMAKE_JOB_POOL_COMPILE=compile \
 	-DCMAKE_JOB_POOL_LINK=link \
