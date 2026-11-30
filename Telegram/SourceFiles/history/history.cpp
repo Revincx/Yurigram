@@ -4260,9 +4260,6 @@ Data::HistoryMessages &History::messages() {
 	if (!_messages) {
 		_messages = std::make_unique<Data::HistoryMessages>();
 
-		const auto max = maxMsgId();
-		const auto from = loadedAtTop() ? 0 : minMsgId();
-		const auto till = loadedAtBottom() ? ServerMaxMsgId : max;
 		auto list = std::vector<MsgId>();
 		list.reserve(std::min(
 			int(_items.size()),
@@ -4283,7 +4280,9 @@ Data::HistoryMessages &History::messages() {
 		if (sort) {
 			ranges::sort(list);
 		}
-		if (max || (loadedAtTop() && loadedAtBottom())) {
+		if (!list.empty() || (loadedAtTop() && loadedAtBottom())) {
+			const auto from = loadedAtTop() ? 0 : list.front();
+			const auto till = loadedAtBottom() ? ServerMaxMsgId : list.back();
 			_messages->addSlice(std::move(list), { from, till }, {});
 		}
 	}
