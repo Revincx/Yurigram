@@ -7,6 +7,16 @@ on:
         description: Release tag to build and upload to
         required: true
         type: string
+      build_x64:
+        description: Build Windows x64
+        type: boolean
+        required: false
+        default: true
+      build_arm64:
+        description: Build Windows ARM64
+        type: boolean
+        required: false
+        default: true
       runner_x64:
         description: Windows x64 runner label selected by the release dispatcher
         required: true
@@ -23,6 +33,7 @@ jobs:
 
   windows:
     name: Windows
+    if: inputs.build_x64 || inputs.build_arm64
     runs-on: ${{ matrix.arch == 'arm64' && inputs.runner_arm64 || inputs.runner_x64 }}
     permissions:
       contents: write
@@ -35,9 +46,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        arch: [x64, arm64]
-        qt: [qt6]
-        generator: ["Ninja Multi-Config"]
+        arch: >-
+          ${{ fromJSON(case(
+            inputs.build_x64 && inputs.build_arm64, '["x64", "arm64"]',
+            inputs.build_x64, '["x64"]',
+            '["arm64"]'
+          )) }}
 
     env:
       UPLOAD_ARTIFACT: "true"
@@ -165,45 +179,21 @@ jobs:
           path: |
             ${{ env.LibrariesPath }}\[qQ]t[_-]*
             ${{ env.LibrariesPath }}\cache_keys\[qQ]t[_-]*
-          key: ${{ runner.OS }}-${{ matrix.arch }}-${{ matrix.qt }}-${{ env.CACHE_KEY }}
-          restore-keys: ${{ runner.OS }}-${{ matrix.arch }}-${{ matrix.qt }}-
+          key: ${{ runner.OS }}-${{ matrix.arch }}-qt6-${{ env.CACHE_KEY }}
+          restore-keys: ${{ runner.OS }}-${{ matrix.arch }}-qt6-
 
       - name: Libraries.
         id: build-libs
         run: |
           %TBUILD%\%REPO_NAME%\Telegram\build\prepare\win.bat skip-debug skip-dump-syms silent
 
-      - name: Read configuration matrix.
+      - name: Set build variables.
         shell: bash
         run: |
-          cd "$TBUILD/$REPO_NAME"
-          ARTIFACT_NAME="Yurigram_Win"
-          VERSION="$REPO_TAG"
-
-          ARCH=""
-          if [ -n "${{ matrix.arch }}" ]; then
-            case "${{ matrix.arch }}" in
-              x64_x86) ARCH="x86";;
-              arm64) ARCH="arm";;
-              *) ARCH="${{ matrix.arch }}";;
-            esac
-            echo "Architecture from matrix: $ARCH"
-            ARTIFACT_NAME="${ARTIFACT_NAME}_${VERSION}_${ARCH}"
-          fi
-
-          GENERATOR=""
-          if [ -n "${{ matrix.generator }}" ]; then
-            GENERATOR="-G \"${{ matrix.generator }}\""
-            echo "Generator from matrix: $GENERATOR"
-          fi
-          echo "TDESKTOP_BUILD_GENERATOR=$GENERATOR" >> $GITHUB_ENV
-
-          [ -n "$GENERATOR" ] && ARCH=""
-          echo "TDESKTOP_BUILD_ARCH=$ARCH" >> $GITHUB_ENV
-
+          ARTIFACT_ARCH="${{ matrix.arch == 'arm64' && 'arm' || 'x64' }}"
           API="-D TDESKTOP_API_ID=\"${{ secrets.API_ID }}\" -D TDESKTOP_API_HASH=\"${{ secrets.API_HASH }}\""
-          echo "ARTIFACT_NAME=$ARTIFACT_NAME" >> $GITHUB_ENV
-          echo "TDESKTOP_BUILD_API=$API" >> $GITHUB_ENV
+          echo "ARTIFACT_NAME=Yurigram_Win_${REPO_TAG}_${ARTIFACT_ARCH}" >> "$GITHUB_ENV"
+          echo "TDESKTOP_BUILD_API=$API" >> "$GITHUB_ENV"
 
       # Cached Rust sources and generated bindings are needed by later builds.
       - name: Free up some disk space.
@@ -241,8 +231,7 @@ jobs:
           cd %TBUILD%\%REPO_NAME%\Telegram
 
           call configure.bat ^
-          %TDESKTOP_BUILD_GENERATOR% ^
-          %TDESKTOP_BUILD_ARCH% ^
+          -G "Ninja Multi-Config" ^
           %TDESKTOP_BUILD_API% ^
           -D CMAKE_C_FLAGS="/WX" ^
           -D CMAKE_CXX_FLAGS="/WX" ^
