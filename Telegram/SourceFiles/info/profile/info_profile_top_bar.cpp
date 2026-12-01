@@ -3379,22 +3379,21 @@ void TopBar::showTopBarMenu(
 		return;
 	}
 	_topBarMenu->setForcedOrigin(Ui::PanelAnimation::Origin::TopRight);
-	const auto tabToggle = (_tabMenuToggle && _tabMenuToggle->toggled())
+	auto anchor = (_tabMenuToggle && _tabMenuToggle->toggled())
 		? _tabMenuToggle->entity()
 		: nullptr;
-	if (tabToggle) {
+	if (!anchor && _topBarMenuToggle) {
+		anchor = _topBarMenuToggle->entity();
+		anchor->setForceRippled(true);
+	}
+	if (anchor) {
 		const auto extend = Ui::BoxShadow::ExtendFor(
 			_topBarMenu->st().shadow);
 		_topBarMenu->popup(Ui::PopupMenu::ConstrainToParentScreen(
 			_topBarMenu,
-			tabToggle->mapToGlobal(QPoint(
-				tabToggle->width() + extend.right(),
-				tabToggle->height() + extend.top()))));
-	} else if (_topBarMenuToggle) {
-		const auto toggle = _topBarMenuToggle->entity();
-		toggle->setForceRippled(true);
-		_topBarMenu->popup(toggle->mapToGlobal(
-			st::infoLayerTopBarMenuPosition));
+			anchor->mapToGlobal(QPoint(
+				anchor->width() + extend.right(),
+				anchor->height() + extend.top()))));
 	} else {
 		_topBarMenu->popup(QCursor::pos());
 	}
