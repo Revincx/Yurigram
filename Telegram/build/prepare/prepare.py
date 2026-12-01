@@ -876,10 +876,8 @@ win:
 
 # Somehow in x86 Debug build dav1d crashes on AV1 10bpc videos.
 stage('dav1d', """
-depends:patches/dav1d.patch
-    git clone -b 1.5.4 https://code.videolan.org/videolan/dav1d.git
+    git clone -b 1.5.5 https://code.videolan.org/videolan/dav1d.git
     cd dav1d
-    git apply ../patches/dav1d.patch
 win32:
     SET "TARGET=x86"
     SET "DAV1D_ASM_DISABLE=-Denable_asm=false"

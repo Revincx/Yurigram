@@ -283,11 +283,10 @@ cd ..
 rm -rf opus
 EOF
 
-FROM patches AS dav1d
+FROM builder AS dav1d
 RUN --mount=type=cache,target=/var/cache/ccache <<EOF
-git clone -b 1.5.4 --depth=1 https://github.com/videolan/dav1d.git
+git clone -b 1.5.5 --depth=1 https://github.com/videolan/dav1d.git
 cd dav1d
-git apply ../patches/dav1d.patch
 meson build \
 	--buildtype=plain \
 	--default-library=static \

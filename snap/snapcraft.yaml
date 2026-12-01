@@ -190,7 +190,7 @@ parts:
   dav1d:
     source: https://github.com/videolan/dav1d.git
     source-depth: 1
-    source-tag: 1.5.4
+    source-tag: 1.5.5
     plugin: meson
     build-packages:
       - meson
