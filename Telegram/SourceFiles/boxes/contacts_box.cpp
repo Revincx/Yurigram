@@ -29,10 +29,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 namespace {
 
-class SelectableContactRow final : public PeerListRow {
+class SelectableContactRow final
+	: public ContactsBoxController::MutualContactRow {
 public:
 	SelectableContactRow(
 		not_null<UserData*> user,
+		not_null<const ContactsBoxController*> controller,
 		Fn<bool()> selecting,
 		Fn<void(not_null<PeerListRow*>)> repaint);
 
@@ -53,9 +55,10 @@ private:
 
 SelectableContactRow::SelectableContactRow(
 	not_null<UserData*> user,
+	not_null<const ContactsBoxController*> controller,
 	Fn<bool()> selecting,
 	Fn<void(not_null<PeerListRow*>)> repaint)
-: PeerListRow(user)
+: MutualContactRow(user, controller)
 , _selecting(std::move(selecting))
 , _check(st::defaultPeerListCheck, [=] { repaint(this); }) {
 	_check.setDisplayInactive(true);
@@ -163,6 +166,7 @@ std::unique_ptr<PeerListRow> ContactsListController::createRow(
 	}
 	auto result = std::make_unique<SelectableContactRow>(
 		user,
+		this,
 		[=] { return selecting(); },
 		[=](not_null<PeerListRow*> row) {
 			delegate()->peerListUpdateRow(row);

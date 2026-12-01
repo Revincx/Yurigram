@@ -200,95 +200,6 @@ void PeerListRowWithLink::rightActionPaint(
 	p.drawTextLeft(x, y, outerWidth, _action, _actionWidth);
 }
 
-class MutualContactRow final : public PeerListRow
-{
-public:
-	MutualContactRow(not_null<UserData*> user, bool shown)
-	: PeerListRow(user)
-	, _shown(shown) {
-	}
-
-	void setShown(bool shown) {
-		_shown = shown;
-		if (!shown) {
-			_ripple.reset();
-		}
-	}
-
-	QSize rightActionSize() const override
-	{
-		return _shown
-			? QSize(st::contactsMutualIcon.width(), st::contactsMutualIcon.height())
-			: QSize();
-	}
-
-	QMargins rightActionMargins() const override
-	{
-		return QMargins(
-			st::contactsCheckPosition.x(),
-			(st::peerListBoxItem.height - st::contactsMutualIcon.height()) / 2,
-			st::defaultPeerListItem.photoPosition.x() + st::contactsCheckPosition.x(),
-			0);
-	}
-
-	void rightActionAddRipple(
-			   QPoint point,
-			   Fn<void()> updateCallback) {
-		if (!_shown) {
-			return;
-		}
-	   if (!_ripple) {
-			   const auto iconSize = rightActionSize();
-			   // Make ripple area slightly larger than the icon for better visual feedback
-			   const auto rippleSize = QSize(
-				   iconSize.width() + 16,
-				   iconSize.height() + 16);
-			   auto mask = Ui::RippleAnimation::EllipseMask(rippleSize);
-			   _ripple = std::make_unique<Ui::RippleAnimation>(
-				   st::defaultRippleAnimation,
-				   std::move(mask),
-				   std::move(updateCallback));
-	   }
-	   // Adjust point to center the ripple on the icon
-	   const auto adjustedPoint = point - QPoint(8, 8);
-	   _ripple->add(adjustedPoint);
-	}
-
-	void rightActionStopLastRipple() {
-	   if (_ripple) {
-			   _ripple->lastStop();
-	   }
-	}
-
-	void rightActionPaint(
-		Painter &p,
-		int x,
-		int y,
-		int outerWidth,
-		bool selected,
-		bool actionSelected) override
-	{
-		if (!_shown) {
-			return;
-		}
-		if (_ripple) {
-		   // Offset ripple painting to center it on the icon
-		   _ripple->paint(p, x - 8, y - 8, outerWidth);
-		   if (_ripple->empty()) {
-				   _ripple.reset();
-		   }
-		}
-		const auto &icon = actionSelected
-							   ? st::contactsMutualIconOver
-							   : st::contactsMutualIcon;
-		icon.paint(p, style::rtlpoint(QPoint(x, y), outerWidth), outerWidth);
-	}
-
-private:
-	bool _shown = true;
-	   std::unique_ptr<Ui::RippleAnimation> _ripple;
-};
-
 PeerListGlobalSearchController::PeerListGlobalSearchController(
 	not_null<Main::Session*> session)
 : _session(session)
@@ -719,6 +630,75 @@ void PeerListStories::applyForRow(
 	}
 }
 
+ContactsBoxController::MutualContactRow::MutualContactRow(
+	not_null<UserData*> user,
+	not_null<const ContactsBoxController*> controller)
+: PeerListRow(user)
+, _controller(controller) {
+}
+
+ContactsBoxController::MutualContactRow::~MutualContactRow() = default;
+
+QSize ContactsBoxController::MutualContactRow::rightActionSize() const {
+	return (_controller->_sortMode == SortMode::Online)
+		&& (peer()->asUser()->flags() & UserDataFlag::MutualContact)
+		? st::contactsMutualIcon.size()
+		: QSize();
+}
+
+QMargins ContactsBoxController::MutualContactRow::rightActionMargins() const {
+	const auto rowHeight = _controller->computeListSt().item.height;
+	const auto margin = st::contactsCheckPosition.x();
+	return QMargins(
+		margin,
+		(rowHeight - st::contactsMutualIcon.height()) / 2,
+		st::defaultPeerListItem.photoPosition.x() + margin,
+		0);
+}
+
+void ContactsBoxController::MutualContactRow::rightActionAddRipple(
+		QPoint point,
+		Fn<void()> updateCallback) {
+	if (!_ripple) {
+		const auto iconSize = rightActionSize();
+		// Make ripple area slightly larger than the icon for better visual feedback
+		const auto rippleSize = iconSize + QSize(16, 16);
+		auto mask = Ui::RippleAnimation::EllipseMask(rippleSize);
+		_ripple = std::make_unique<Ui::RippleAnimation>(
+			st::defaultRippleAnimation,
+			std::move(mask),
+			std::move(updateCallback));
+	}
+	// Adjust point to center the ripple on the icon
+	_ripple->add(point - QPoint(8, 8));
+}
+
+void ContactsBoxController::MutualContactRow::rightActionStopLastRipple() {
+	if (_ripple) {
+		_ripple->lastStop();
+	}
+}
+
+void ContactsBoxController::MutualContactRow::rightActionPaint(
+		Painter &p,
+		int x,
+		int y,
+		int outerWidth,
+		bool,
+		bool actionSelected) {
+	if (_ripple) {
+		// Offset ripple painting to center it on the icon
+		_ripple->paint(p, x - 8, y - 8, outerWidth);
+		if (_ripple->empty()) {
+			_ripple.reset();
+		}
+	}
+	const auto &icon = actionSelected
+		? st::contactsMutualIconOver
+		: st::contactsMutualIcon;
+	icon.paint(p, style::rtlpoint(QPoint(x, y), outerWidth), outerWidth);
+}
+
 ContactsBoxController::ContactsBoxController(
 	not_null<Main::Session*> session)
 : ContactsBoxController(
@@ -815,8 +795,8 @@ void ContactsBoxController::setSortMode(SortMode mode) {
 		return;
 	}
 	_sortMode = mode;
-	setMutualContactStyleShown(_sortMode != SortMode::Alphabet);
 	sort();
+	delegate()->peerListRefreshRows();
 	if (_sortMode == SortMode::Online) {
 		session().changes().peerUpdates(
 			Data::PeerUpdate::Flag::OnlineStatus
@@ -830,17 +810,6 @@ void ContactsBoxController::setSortMode(SortMode mode) {
 		_sortByOnlineTimer.cancel();
 		_sortByOnlineLifetime.destroy();
 	}
-}
-
-void ContactsBoxController::setMutualContactStyleShown(bool shown) {
-	const auto count = delegate()->peerListFullRowsCount();
-	for (auto i = 0; i != count; ++i) {
-		if (const auto mutual = dynamic_cast<MutualContactRow*>(
-				delegate()->peerListRowAt(i).get())) {
-			mutual->setShown(shown);
-		}
-	}
-	delegate()->peerListRefreshRows();
 }
 
 void ContactsBoxController::setSectionHeadersShown(bool shown) {
@@ -912,13 +881,9 @@ bool ContactsBoxController::appendRow(not_null<UserData*> user) {
 }
 
 std::unique_ptr<PeerListRow> ContactsBoxController::createRow(
-	not_null<UserData *> user)
-{
-	if (user->flags() & UserDataFlag::MutualContact)
-	{
-		return std::make_unique<MutualContactRow>(
-			user,
-			_sortMode != SortMode::Alphabet);
+		not_null<UserData*> user) {
+	if (user->flags() & UserDataFlag::MutualContact) {
+		return std::make_unique<MutualContactRow>(user, this);
 	}
 	return std::make_unique<PeerListRow>(user);
 }

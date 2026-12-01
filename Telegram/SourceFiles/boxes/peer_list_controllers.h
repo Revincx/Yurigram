@@ -240,6 +240,33 @@ private:
 
 class ContactsBoxController : public PeerListController {
 public:
+	class MutualContactRow : public PeerListRow {
+	public:
+		MutualContactRow(
+			not_null<UserData*> user,
+			not_null<const ContactsBoxController*> controller);
+		~MutualContactRow() override;
+
+		QSize rightActionSize() const override;
+		QMargins rightActionMargins() const override;
+		void rightActionPaint(
+			Painter &p,
+			int x,
+			int y,
+			int outerWidth,
+			bool selected,
+			bool actionSelected) override;
+		void rightActionAddRipple(
+			QPoint point,
+			Fn<void()> updateCallback) override;
+		void rightActionStopLastRipple() override;
+
+	private:
+		const not_null<const ContactsBoxController*> _controller;
+		std::unique_ptr<Ui::RippleAnimation> _ripple;
+
+	};
+
 	explicit ContactsBoxController(not_null<Main::Session*> session);
 	ContactsBoxController(
 		not_null<Main::Session*> session,
@@ -272,7 +299,6 @@ protected:
 
 private:
 	void sort();
-	void setMutualContactStyleShown(bool shown);
 	void sortByOnline();
 	void applySectionHeaders();
 	void rebuildRows();

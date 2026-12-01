@@ -1631,6 +1631,7 @@ int PeerListContent::labelHeight() const {
 }
 
 void PeerListContent::refreshRows() {
+	_rowsScrollCache.clear();
 	if (!_hiddenRows.empty()) {
 		_filterResults.clear();
 		for (const auto &row : _rows) {
