@@ -9,6 +9,11 @@ widget_helper="${runtime_dir}/lib/Yurigram/TelegramWidgetHelper"
 deps_dir="${output_dir}/deps"
 tdlib_build_dir="${output_dir}/tde2e-build"
 tdlib_source_dir="${TDLIB_SOURCE_DIR:-${repo_root}/../yurigram-pkgbuild/src/telegram-tdlib}"
+# Match the WebRTC revision used by Telegram/build/docker/centos_env/Dockerfile.
+tg_owt_revision="a9aea5d1b0bb02a9646941906d671186e9b8bace"
+tg_owt_work_dir="${output_dir}/tg_owt/${tg_owt_revision}"
+tg_owt_prefix="${deps_dir}/tg_owt/${tg_owt_revision}"
+tg_owt_package_dir="${tg_owt_prefix}/lib/cmake/tg_owt"
 mold_linker_flag="-fuse-ld=mold"
 
 bail() {
@@ -23,6 +28,41 @@ validate_api() {
 		|| bail "API_HASH must contain 32 lowercase hexadecimal digits"
 }
 
+build_tg_owt() {
+	local marker="${tg_owt_prefix}/.installed"
+	local package_config="${tg_owt_package_dir}/tg_owtConfig.cmake"
+	local archive="${tg_owt_prefix}/lib/libtg_owt.a"
+	if [[ -f "${marker}" && -f "${package_config}" && -f "${archive}" ]]; then
+		return
+	fi
+
+	command -v git >/dev/null || bail "git is required to build tg_owt"
+	local source_dir="${tg_owt_work_dir}/src"
+	local build_dir="${tg_owt_work_dir}/build"
+	local current_revision
+	rm -f -- "${marker}"
+	git init --quiet "${source_dir}"
+	current_revision="$(git -C "${source_dir}" rev-parse --verify HEAD 2>/dev/null || true)"
+	if [[ "${current_revision}" != "${tg_owt_revision}" ]]; then
+		git -C "${source_dir}" fetch --depth=1 \
+			https://github.com/desktop-app/tg_owt.git "${tg_owt_revision}"
+		git -C "${source_dir}" checkout --detach "${tg_owt_revision}"
+	fi
+	git -C "${source_dir}" submodule update --init --recursive --depth=1
+
+	cmake -S "${source_dir}" -B "${build_dir}" -G Ninja \
+		-DCMAKE_BUILD_TYPE=Debug \
+		-DCMAKE_INSTALL_PREFIX="${tg_owt_prefix}" \
+		-DCMAKE_INSTALL_LIBDIR=lib \
+		-DBUILD_SHARED_LIBS=OFF \
+		-DTG_OWT_DLOPEN_PIPEWIRE=ON
+	cmake --build "${build_dir}" --parallel "${CMAKE_BUILD_PARALLEL_LEVEL:-10}"
+	cmake --install "${build_dir}"
+	[[ -f "${package_config}" && -f "${archive}" ]] \
+		|| bail "tg_owt was not installed into ${tg_owt_prefix}"
+	touch "${marker}"
+}
+
 command -v cmake >/dev/null || bail "cmake is required"
 command -v ninja >/dev/null || bail "ninja is required"
 command -v mold >/dev/null || bail "mold is required"
@@ -31,6 +71,8 @@ command -v mold >/dev/null || bail "mold is required"
 	|| bail "TDLib source not found: ${tdlib_source_dir} (set TDLIB_SOURCE_DIR)"
 
 validate_api
+
+build_tg_owt
 
 cmake -S "${tdlib_source_dir}" -B "${tdlib_build_dir}" -G Ninja \
 	-DCMAKE_BUILD_TYPE=Debug \
@@ -48,6 +90,7 @@ cmake -S "${repo_root}" -B "${output_dir}" -G Ninja \
 	-DCMAKE_BUILD_TYPE=Debug \
 	-DCMAKE_RUNTIME_OUTPUT_DIRECTORY="${runtime_dir}/bin" \
 	-DCMAKE_PREFIX_PATH="${deps_dir}" \
+	-Dtg_owt_DIR:PATH="${tg_owt_package_dir}" \
 	-DCMAKE_INTERPROCEDURAL_OPTIMIZATION=OFF \
 	-DCMAKE_EXE_LINKER_FLAGS="${mold_linker_flag}" \
 	-DTDESKTOP_API_ID="${API_ID}" \
