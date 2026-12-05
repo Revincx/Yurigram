@@ -435,6 +435,7 @@ ReplyFields ReplyFields::clone(not_null<HistoryItem*> parent) const {
 		.externalSenderId = externalSenderId,
 		.externalSenderName = externalSenderName,
 		.externalPostAuthor = externalPostAuthor,
+		.externalDate = externalDate,
 		.externalPeerId = externalPeerId,
 		.messageId = messageId,
 		.topMessageId = topMessageId,
@@ -493,6 +494,7 @@ ReplyFields ReplyFieldsFromMTP(
 				: PeerId();
 			result.externalSenderName
 				= qs(data.vfrom_name().value_or_empty());
+			result.externalDate = data.vdate().v;
 		}
 		if (const auto media = data.vreply_media()) {
 			result.externalMedia = HistoryItem::CreateMedia(item, *media);

@@ -7,18 +7,24 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/history_view_reply.h"
 
+#include "apiwrap.h"
 #include "core/click_handler_types.h"
+#include "core/msg_extra_state.h"
 #include "core/ui_integration.h"
 #include "data/stickers/data_custom_emoji.h"
 #include "data/data_channel.h"
+#include "data/data_chat.h"
 #include "data/data_document.h"
+#include "data/data_messages.h"
 #include "data/data_peer.h"
 #include "data/data_photo.h"
 #include "data/data_poll.h"
+#include "data/data_search_controller.h"
 #include "data/data_session.h"
 #include "data/data_story.h"
 #include "data/data_todo_list.h"
 #include "data/data_user.h"
+#include "history/view/controls/history_view_draft_options.h"
 #include "history/view/history_view_item_preview.h"
 #include "history/history.h"
 #include "history/history_item.h"
@@ -27,6 +33,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "iv/iv_rich_page.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
+#include "mtproto/mtproto_response.h"
 #include "ui/chat/chat_style.h"
 #include "ui/effects/ripple_animation.h"
 #include "ui/effects/spoiler_mess.h"
@@ -45,6 +52,178 @@ namespace HistoryView {
 namespace {
 
 constexpr auto kNonExpandedLinesLimit = 5;
+
+[[nodiscard]] ClickHandlerPtr ExternalReplyClickHandler(
+		not_null<Element*> view,
+		PeerId peerId,
+		MsgId messageId,
+		MessageHighlightId highlight) {
+	const auto weak = base::make_weak(view);
+	const auto replyId = view->data()->fullId();
+	return std::make_shared<LambdaClickHandler>([=](ClickContext context) {
+		const auto click = context.other.value<ClickHandlerContext>();
+		const auto sessionWindow = click.sessionWindow;
+		const auto controller = sessionWindow.get();
+		const auto element = weak.get();
+		if (!controller || !element) {
+			return;
+		}
+		const auto owner = &controller->session().data();
+		const auto replyView = element->Get<Reply>();
+		if (replyView) {
+			if (replyView->expand()) {
+				owner->requestViewResize(element);
+				return;
+			} else if (replyView->externalProbePending()) {
+				return;
+			}
+		}
+		const auto preview = [=](not_null<Window::SessionController*> window) {
+			Controls::ShowReplyMessagePreview(window->uiShow(), replyId);
+		};
+		if (!peerId) {
+			preview(controller);
+			return;
+		}
+		const auto peer = owner->peer(peerId);
+		const auto channel = peer->asChannel();
+		const auto chat = peer->asChat();
+		const auto forbidden = [=] {
+			return (channel && channel->isForbidden())
+				|| (chat && chat->isForbidden());
+		};
+		if (!messageId) {
+			if (channel
+				&& !channel->isForbidden()
+				&& (channel->isPublic()
+					|| (channel->isLoaded() && channel->amIn()))) {
+				controller->showPeerInfo(channel);
+			} else {
+				preview(controller);
+			}
+			return;
+		} else if (forbidden()) {
+			preview(controller);
+			return;
+		}
+
+		const auto jump = [&](not_null<Window::SessionController*> window) {
+			if (const auto item = owner->message(peer, messageId)) {
+				if (item->isEmpty() || MessageExtraState::isHidden(item)) {
+					window->showToast(tr::lng_message_not_found(tr::now));
+					return;
+				}
+				JumpToMessageClickHandler(
+					item,
+					replyId,
+					highlight)->onClick(context);
+			} else {
+				JumpToMessageClickHandler(
+					peer,
+					messageId,
+					replyId,
+					highlight)->onClick(context);
+			}
+		};
+		const auto knownAccessible = (channel
+				&& channel->isLoaded()
+				&& channel->amIn()
+				&& !channel->invitePeekExpires())
+			|| (chat && chat->isLoaded() && chat->amIn())
+			|| (peer->isUser()
+				&& (peer->isLoaded() || owner->message(peer, messageId)));
+		if (knownAccessible) {
+			jump(controller);
+			return;
+		}
+		const auto input = peer->input();
+		if (input.type() == mtpc_inputPeerEmpty) {
+			preview(controller);
+			return;
+		}
+
+		const auto activeChat = controller->activeChatCurrent();
+		const auto finish = [=]()
+		-> Window::SessionController* {
+			const auto element = weak.get();
+			if (element) {
+				if (const auto view = element->Get<Reply>()) {
+					view->setExternalProbePending(false);
+				}
+			}
+			const auto window = sessionWindow.get();
+			if (!window
+				|| !element
+				|| window->activeChatCurrent() != activeChat) {
+				return nullptr;
+			}
+			const auto reply = element->data()->Get<HistoryMessageReply>();
+			return (reply
+				&& !reply->hiddenByUser()
+				&& reply->externalPeerId() == peerId
+				&& reply->messageId() == messageId)
+				? window
+				: nullptr;
+		};
+		if (replyView) {
+			replyView->setExternalProbePending(true);
+		}
+		peer->session().api().request(MTPmessages_GetHistory(
+			input,
+			MTP_int(messageId),
+			MTP_int(0),
+			MTP_int(-1),
+			MTP_int(1),
+			MTP_int(0),
+			MTP_int(0),
+			MTP_long(0)
+		)).done([=](const MTPmessages_Messages &result) {
+			const auto window = finish();
+			if (!window) {
+				return;
+			}
+			const auto parsed = Api::ParseHistoryResult(
+				peer,
+				messageId,
+				Data::LoadDirection::Around,
+				result);
+			const auto item = peer->owner().message(peer, messageId);
+			if (forbidden()) {
+				preview(window);
+			} else if (ranges::contains(parsed.messageIds, messageId)
+				&& item
+				&& !item->isEmpty()
+				&& !MessageExtraState::isHidden(item)) {
+				JumpToMessageClickHandler(
+					item,
+					replyId,
+					highlight)->onClick(context);
+			} else {
+				window->showToast(tr::lng_message_not_found(tr::now));
+			}
+		}).fail([=](const MTP::Error &error) {
+			const auto &type = error.type();
+			if (type == u"CHANNEL_PRIVATE"_q
+				&& channel
+				&& channel->invitePeekExpires()) {
+				channel->privateErrorReceived();
+			}
+			if (const auto window = finish()) {
+				if (type == u"CHANNEL_PRIVATE"_q
+					|| type == u"CHANNEL_PUBLIC_GROUP_NA"_q
+					|| type == u"USER_BANNED_IN_CHANNEL"_q
+					|| type == u"CHAT_FORBIDDEN"_q
+					|| type == u"CHANNEL_INVALID"_q
+					|| type == u"PEER_ID_INVALID"_q
+					|| type == u"CHAT_ID_INVALID"_q) {
+					preview(window);
+				} else {
+					MTP::ShowErrorFallback(window, error);
+				}
+			}
+		}).send();
+	});
+}
 
 [[nodiscard]] QImage MakeTaskImage() {
 	const auto diameter = st::normalFont->ascent;
@@ -475,9 +654,9 @@ void Reply::update(
 	}
 
 	updateName(view, data);
+	setLinkFrom(view, data);
 
 	if (_displaying) {
-		setLinkFrom(view, data);
 		const auto media = message ? message->media() : nullptr;
 		if (!media
 			|| !media->hasReplyPreview()
@@ -502,11 +681,29 @@ bool Reply::expand() {
 void Reply::setLinkFrom(
 		not_null<Element*> view,
 		not_null<HistoryMessageReply*> data) {
-	const auto weak = base::make_weak(view);
 	const auto &fields = data->fields();
 	const auto isAdminLogEntry = view->data()->isAdminLogEntry();
-	const auto externalChannelId = peerToChannel(fields.externalPeerId);
+	const auto externalPeerId = fields.externalPeerId;
 	const auto messageId = fields.messageId;
+	const auto crossChat = externalPeerId
+		&& externalPeerId != view->history()->peer->id;
+	if (!isAdminLogEntry
+		&& !fields.storyId
+		&& (!messageId || IsServerMsgId(messageId))
+		&& (crossChat || (!externalPeerId && !messageId && data->external()))) {
+		_link = ExternalReplyClickHandler(
+			view,
+			externalPeerId,
+			messageId,
+			fields.highlight());
+		return;
+	} else if (!_displaying) {
+		_link = nullptr;
+		return;
+	}
+
+	const auto weak = base::make_weak(view);
+	const auto externalChannelId = peerToChannel(externalPeerId);
 	const auto highlight = fields.highlight();
 	const auto returnToId = view->data()->fullId();
 	const auto externalLink = [=](ClickContext context) {

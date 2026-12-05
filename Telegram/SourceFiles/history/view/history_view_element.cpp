@@ -1634,7 +1634,8 @@ bool Element::isTopicRootReply() const {
 bool Element::hidesBottomInfo() const {
 	return data()->isWelcomeTemplate()
 		|| (data()->isFakeHistoryItem()
-			&& context() == Context::MediaEditor);
+			&& (context() == Context::MediaEditor
+				|| (context() == Context::Replies && !data()->date())));
 }
 
 ReplyKeyboard *Element::inlineReplyKeyboard() const {

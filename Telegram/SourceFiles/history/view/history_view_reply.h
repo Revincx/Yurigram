@@ -113,6 +113,12 @@ public:
 	[[nodiscard]] ClickHandlerPtr link() const {
 		return _link;
 	}
+	[[nodiscard]] bool externalProbePending() const {
+		return _externalProbePending != 0;
+	}
+	void setExternalProbePending(bool pending) {
+		_externalProbePending = pending ? 1 : 0;
+	}
 
 	[[nodiscard]] static TextWithEntities PeerEmoji(PeerData *peer);
 	[[nodiscard]] static TextWithEntities ComposePreviewName(
@@ -176,6 +182,7 @@ private:
 	mutable uint8 _previewHidden : 1 = 0;
 	mutable uint8 _displaying : 1 = 0;
 	mutable uint8 _multiline : 1 = 0;
+	uint8 _externalProbePending : 1 = 0;
 
 };
 

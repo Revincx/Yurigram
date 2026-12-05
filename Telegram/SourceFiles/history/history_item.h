@@ -422,6 +422,12 @@ public:
 		bool wasAlready);
 	void updateReactions(const MTPMessageReactions *reactions);
 	void overrideMedia(std::unique_ptr<Data::Media> media);
+	void setQuotedMediaSource(FullMsgId sourceId);
+	void setQuotedPreviewSender(
+		PeerData *sender,
+		const QString &senderName,
+		TimeId originalDate,
+		const QString &postAuthor);
 	[[nodiscard]] bool needsForceShowWebPagePreview() const;
 	bool markForceShowWebPagePreviewRequested();
 

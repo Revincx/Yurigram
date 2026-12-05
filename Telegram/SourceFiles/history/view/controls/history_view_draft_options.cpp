@@ -14,9 +14,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "boxes/peer_list_box.h"
 #include "boxes/peer_list_controllers.h"
 #include "chat_helpers/compose/compose_show.h"
+#include "core/click_handler_types.h"
 #include "data/data_changes.h"
 #include "data/data_drafts.h"
 #include "data/data_file_origin.h"
+#include "data/data_media_types.h"
 #include "data/data_peer_values.h"
 #include "data/data_session.h"
 #include "data/data_thread.h"
@@ -67,6 +69,7 @@ enum class Section {
 	Reply,
 	Forward,
 	Link,
+	Preview,
 };
 
 class PreviewDelegate final : public DefaultElementDelegate {
@@ -119,6 +122,11 @@ public:
 		not_null<const HistoryItem*> item) const;
 
 	void showForwardSelector(Data::ResolvedForwardDraft draft);
+	void showMessagePreview(
+		const ReplyFields &fields,
+		FullMsgId sourceId,
+		PeerData *senderPeer,
+		std::shared_ptr<ChatHelpers::Show> show);
 	[[nodiscard]] rpl::producer<SelectedQuote> showQuoteSelector(
 		const SelectedQuote &quote);
 	[[nodiscard]] rpl::producer<QString> showLinkSelector(
@@ -194,6 +202,8 @@ private:
 	rpl::event_stream<SelectedQuote> _richQuotes;
 	rpl::event_stream<QString> _chosenUrl;
 	Ui::PeerUserpicView _userpic;
+	std::shared_ptr<ChatHelpers::Show> _previewShow;
+	TextWithEntities _previewQuote;
 	rpl::lifetime _elementLifetime;
 
 	QPoint _position;
@@ -248,8 +258,48 @@ PreviewWrap::PreviewWrap(
 
 	session->data().viewResizeRequest(
 	) | rpl::on_next([=](not_null<Element*> view) {
-		if (_rich && _views.contains(view)) {
+		if (!_views.contains(view)) {
+			return;
+		}
+		if (_rich) {
 			relayoutRichView();
+		} else if (width() > st::msgMinWidth) {
+			layoutElements(width());
+			update();
+		}
+	}, lifetime());
+
+	session->data().itemViewRefreshRequest(
+	) | rpl::on_next([=](not_null<const HistoryItem*> item) {
+		if (_section != Section::Preview) {
+			return;
+		}
+		for (auto &entry : _entries) {
+			if (entry.item == item) {
+				_views.erase(entry.view.get());
+				entry.view = entry.item->createView(_delegate.get());
+				if (entry.item->media()
+					&& entry.item->media()->storyId()
+					&& !_previewQuote.empty()
+					&& entry.item->originalText().empty()) {
+					entry.item->setText(_previewQuote);
+					entry.view->itemTextUpdated();
+				}
+				_views.emplace(entry.view.get());
+				entry.view->initDimensions();
+				if (width() > st::msgMinWidth) {
+					layoutElements(width());
+				}
+				update();
+				break;
+			}
+		}
+	}, lifetime());
+
+	session->downloaderTaskFinished(
+	) | rpl::on_next([=] {
+		if (_section == Section::Preview && !_entries.empty()) {
+			update();
 		}
 	}, lifetime());
 
@@ -290,6 +340,8 @@ PreviewWrap::~PreviewWrap() {
 
 void PreviewWrap::clear(std::vector<Entry> entries) {
 	_elementLifetime.destroy();
+	_previewShow = nullptr;
+	_previewQuote = {};
 	for (auto &entry : entries) {
 		entry.view = nullptr;
 		if (const auto item = entry.item) {
@@ -344,6 +396,52 @@ bool PreviewWrap::hasViewForItem(not_null<const HistoryItem*> item) const {
 	}
 	return (item->history() == _history)
 		&& ranges::contains(_views, item, &Element::data);
+}
+
+void PreviewWrap::showMessagePreview(
+		const ReplyFields &fields,
+		FullMsgId sourceId,
+		PeerData *senderPeer,
+		std::shared_ptr<ChatHelpers::Show> show) {
+	_section = Section::Preview;
+	_previewShow = std::move(show);
+	_previewQuote = fields.displayQuote();
+	auto flags = MessageFlags(MessageFlag::FakeHistoryItem);
+	if (!fields.externalPostAuthor.isEmpty()) {
+		flags |= MessageFlag::HasPostAuthor;
+	}
+	const auto item = _history->makeMessage({
+		.id = _history->nextNonHistoryEntryId(),
+		.flags = flags,
+		.date = fields.externalDate,
+		.postAuthor = fields.externalPostAuthor,
+	}, TextWithEntities(), MTP_messageMediaEmpty());
+	item->setQuotedPreviewSender(
+		senderPeer,
+		fields.externalSenderName,
+		fields.externalDate,
+		fields.externalPostAuthor);
+	if (const auto media = fields.externalMedia.get()) {
+		item->setQuotedMediaSource(sourceId);
+		if (const auto todolist = media->todolist()) {
+			item->overrideMedia(
+				std::make_unique<Data::MediaTodoList>(item, todolist));
+		} else {
+			item->overrideMedia(media->clone(item));
+		}
+	}
+	item->setText(_previewQuote);
+	auto view = item->createView(_delegate.get());
+	if (item->media()
+		&& item->media()->storyId()
+		&& !_previewQuote.empty()
+		&& item->originalText().empty()) {
+		item->setText(_previewQuote);
+		view->itemTextUpdated();
+	}
+	_entries.push_back({ item, std::move(view) });
+	_views.emplace(_entries.back().view.get());
+	initElements();
 }
 
 void PreviewWrap::showForwardSelector(Data::ResolvedForwardDraft draft) {
@@ -668,7 +766,8 @@ void PreviewWrap::mouseMoveEvent(QMouseEvent *e) {
 	_over = true;
 	const auto text = (_section == Section::Reply)
 		&& (resolved.cursor == CursorState::Text);
-	_link = (_section == Section::Link && resolved.overMessageText)
+	_link = ((_section == Section::Link && resolved.overMessageText)
+		|| (_section == Section::Preview))
 		? resolved.link
 		: nullptr;
 	const auto link = (_link != nullptr) || (_pressedLink != nullptr);
@@ -737,7 +836,18 @@ void PreviewWrap::mouseReleaseEvent(QMouseEvent *e) {
 		}
 		_selection = result;
 	} else if (base::take(_pressedLink) == _link && _link) {
-		if (const auto url = _link->url(); !url.isEmpty()) {
+		if (_section == Section::Preview) {
+			const auto item = _entries.empty()
+				? nullptr
+				: _entries.back().item;
+			_link->onClick({
+				e->button(),
+				QVariant::fromValue(ClickHandlerContext{
+					.itemId = item ? item->fullId() : FullMsgId(),
+					.show = _previewShow,
+				}),
+			});
+		} else if (const auto url = _link->url(); !url.isEmpty()) {
 			_chosenUrl.fire_copy(url);
 		}
 	} else if (!_link) {
@@ -972,6 +1082,50 @@ void AddFilledSkip(not_null<Ui::VerticalLayout*> container) {
 		QPainter(skip).fillRect(clip, st::boxBg);
 	}, skip->lifetime());
 };
+
+void ReplyMessagePreviewBox(
+		not_null<Ui::GenericBox*> box,
+		std::shared_ptr<ChatHelpers::Show> show,
+		FullMsgId sourceId) {
+	const auto source = show->session().data().message(sourceId);
+	const auto reply = source ? source->Get<HistoryMessageReply>() : nullptr;
+	if (!reply || reply->hiddenByUser()) {
+		box->closeBox();
+		return;
+	}
+	box->setWidth(st::boxWideWidth);
+	box->setTitle(tr::lng_reply_message_preview());
+	box->addButton(tr::lng_box_ok(), [=] { box->closeBox(); });
+
+	const auto &fields = reply->fields();
+	const auto &quote = fields.displayQuote();
+	if (quote.empty() && !fields.externalMedia) {
+		Ui::AddDividerText(
+			box->verticalLayout(),
+			tr::lng_reply_message_preview_empty());
+		return;
+	}
+	const auto owner = &source->history()->owner();
+	const auto senderPeer = fields.externalSenderId
+		? owner->peer(fields.externalSenderId).get()
+		: (fields.externalSenderName.isEmpty() && fields.externalPeerId)
+		? owner->peer(fields.externalPeerId).get()
+		: nullptr;
+	const auto hasSender = (senderPeer != nullptr)
+		|| !fields.externalSenderName.isEmpty();
+	const auto history = owner->history(hasSender
+		? show->session().userPeerId()
+		: Data::FakePeerIdForJustName(QString()));
+	const auto preview = box->addRow(
+		object_ptr<PreviewWrap>(box, history),
+		style::margins());
+	preview->showMessagePreview(fields, sourceId, senderPeer, show);
+	if (fields.manualQuote && !quote.empty()) {
+		const auto bottom = box->setPinnedToBottomContent(
+			object_ptr<Ui::VerticalLayout>(box));
+		Ui::AddDividerText(bottom, tr::lng_reply_message_preview_excerpt());
+	}
+}
 
 void DraftOptionsBox(
 		not_null<Ui::GenericBox*> box,
@@ -1811,6 +1965,12 @@ void EditDraftOptions(EditDraftOptionsArgs &&args) {
 	}
 	args.show->show(
 		Box(DraftOptionsBox, std::move(args), replyItem, previewData));
+}
+
+void ShowReplyMessagePreview(
+		std::shared_ptr<ChatHelpers::Show> show,
+		FullMsgId sourceId) {
+	show->show(Box(ReplyMessagePreviewBox, show, sourceId));
 }
 
 } // namespace HistoryView::Controls

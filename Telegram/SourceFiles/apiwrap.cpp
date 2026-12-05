@@ -3073,23 +3073,31 @@ void ApiWrap::refreshFileReference(
 		}
 	};
 	v::match(origin.data, [&](Data::FileOriginMessage data) {
-		if (const auto item = _session->data().message(data)) {
-			if (const auto iv = item->Get<HistoryMessageMediaForInstantView>()) {
-				if (!iv->url.isEmpty()) {
-					return refreshFileReference(
-						Data::FileOriginWebPage{ iv->url },
-						std::move(handler));
+		const auto shown = _session->data().message(data);
+		const auto quotedMedia = shown
+			? shown->Get<HistoryMessageQuotedMediaSource>()
+			: nullptr;
+		const auto item = quotedMedia
+			? _session->data().message(quotedMedia->messageId)
+			: shown;
+		if (item) {
+			if (!quotedMedia) {
+				if (const auto iv = item->Get<HistoryMessageMediaForInstantView>()) {
+					if (!iv->url.isEmpty()) {
+						return refreshFileReference(
+							Data::FileOriginWebPage{ iv->url },
+							std::move(handler));
+					}
+				}
+				if (const auto source = item->Get<HistoryMessageRichPageSource>()) {
+					if (source->draftOrigin) {
+						return refreshFileReference(
+							Data::FileOrigin(*source->draftOrigin),
+							std::move(handler));
+					}
 				}
 			}
-			if (const auto source
-					= item->Get<HistoryMessageRichPageSource>()) {
-				if (source->draftOrigin) {
-					return refreshFileReference(
-						Data::FileOrigin(*source->draftOrigin),
-						std::move(handler));
-				}
-			}
-			const auto media = item->media();
+			const auto media = quotedMedia ? nullptr : item->media();
 			const auto mediaStory = media ? media->storyId() : FullStoryId();
 			const auto storyId = mediaStory
 				? mediaStory

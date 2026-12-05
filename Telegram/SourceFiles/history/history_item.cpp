@@ -9498,3 +9498,27 @@ void HistoryItem::overrideMedia(std::unique_ptr<Data::Media> media) {
 
 	_media = std::move(media);
 }
+
+void HistoryItem::setQuotedMediaSource(FullMsgId sourceId) {
+	AddComponents(HistoryMessageQuotedMediaSource::Bit());
+	Get<HistoryMessageQuotedMediaSource>()->messageId = sourceId;
+}
+
+void HistoryItem::setQuotedPreviewSender(
+		PeerData *sender,
+		const QString &senderName,
+		TimeId originalDate,
+		const QString &postAuthor) {
+	if (!sender && senderName.isEmpty()) {
+		return;
+	}
+	AddComponents(HistoryMessageForwarded::Bit());
+	const auto forwarded = Get<HistoryMessageForwarded>();
+	forwarded->originalDate = originalDate;
+	forwarded->originalSender = sender;
+	forwarded->originalHiddenSenderInfo = sender
+		? nullptr
+		: std::make_unique<HiddenSenderInfo>(senderName, false);
+	forwarded->originalPostAuthor = postAuthor;
+	_flags &= ~MessageFlag::DisplayFromChecked;
+}

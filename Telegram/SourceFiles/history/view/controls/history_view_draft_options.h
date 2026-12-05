@@ -39,6 +39,10 @@ struct EditDraftOptionsArgs {
 
 void EditDraftOptions(EditDraftOptionsArgs &&args);
 
+void ShowReplyMessagePreview(
+	std::shared_ptr<ChatHelpers::Show> show,
+	FullMsgId sourceId);
+
 void ShowReplyToChatBox(
 	std::shared_ptr<ChatHelpers::Show> show,
 	FullReplyTo reply,

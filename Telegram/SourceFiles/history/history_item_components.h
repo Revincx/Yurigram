@@ -154,6 +154,11 @@ struct HistoryMessageMediaForInstantView
 	std::vector<TextWithEntities> captions;
 };
 
+struct HistoryMessageQuotedMediaSource
+: RuntimeComponent<HistoryMessageQuotedMediaSource, HistoryItem> {
+	FullMsgId messageId;
+};
+
 struct HistoryMessageRichPageSource
 : RuntimeComponent<HistoryMessageRichPageSource, HistoryItem> {
 	std::shared_ptr<const Iv::RichPage> page;
@@ -336,6 +341,7 @@ struct ReplyFields {
 	PeerId externalSenderId = 0;
 	QString externalSenderName;
 	QString externalPostAuthor;
+	TimeId externalDate = 0;
 	PeerId externalPeerId = 0;
 	PeerId monoforumPeerId = 0;
 	MsgId messageId = 0;
