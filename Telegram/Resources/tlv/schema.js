@@ -2336,6 +2336,7 @@ window.TL_SCHEMA_FULL = {
     result.pinned = !!(t & 4);
     result.unreadMark = !!(t & 8);
     result.viewForumAsMessages = !!(t & 64);
+    result.spam = !!(t & 128);
     result.peer = e.object();
     result.topMessage = e.int();
     result.readInboxMaxId = e.int();
@@ -2631,6 +2632,7 @@ window.TL_SCHEMA_FULL = {
     result.requestChatBroadcast = !!(t & 1024);
     result.businessBotPaused = !!(t & 2048);
     result.businessBotCanReply = !!(t & 4096);
+    result.spam = !!(t & 2097152);
     if (t & 64) {
       result.geoDistance = e.int();
     }
@@ -2738,7 +2740,7 @@ window.TL_SCHEMA_FULL = {
     var result = { _: `inputReportReasonPersonalDetails` };
     return result;
   },
-  3104582397: function (e) {
+  315061421: function (e) {
     var result = { _: `userFull` };
     var t = e.uint();
     result.flags = t;
@@ -2875,6 +2877,9 @@ window.TL_SCHEMA_FULL = {
     }
     if (n & 134217728) {
       result.shareTheme = e.object();
+    }
+    if (n & 268435456) {
+      result.botProfileWidget = e.object();
     }
     return result;
   },
@@ -4584,6 +4589,49 @@ window.TL_SCHEMA_FULL = {
     result.pending = !!(t & 1);
     result.transcriptionId = e.long();
     result.text = e.string();
+    return result;
+  },
+  2850092326: function (e) {
+    var result = { _: `updateBotProfileWidgetQuery` };
+    var t = e.uint();
+    result.flags = t;
+    result.queryId = e.long();
+    result.queryType = e.object();
+    result.userId = e.long();
+    result.data = e.bytes();
+    if (t & 1) {
+      result.walletCard = e.object();
+    }
+    return result;
+  },
+  3905297064: function (e) {
+    var result = { _: `updateBotProfileWidgetData` };
+    result.botId = e.long();
+    result.chatData = e.string();
+    return result;
+  },
+  2395732973: function (e) {
+    var result = { _: `updateBotProfileWidget` };
+    var t = e.uint();
+    result.flags = t;
+    result.botId = e.long();
+    if (t & 1) {
+      result.widget = e.object();
+    }
+    return result;
+  },
+  1951948721: function (e) {
+    var result = { _: `updateReadFeed` };
+    var t = e.uint();
+    result.flags = t;
+    result.filterId = e.int();
+    result.maxPosition = e.object();
+    if (t & 1) {
+      result.unreadCount = e.int();
+    }
+    if (t & 1) {
+      result.unreadMutedCount = e.int();
+    }
     return result;
   },
   2775329342: function (e) {
@@ -10865,7 +10913,7 @@ window.TL_SCHEMA_FULL = {
     }
     return result;
   },
-  4292502893: function (e) {
+  2594492063: function (e) {
     var result = { _: `messages.sponsoredMessages` };
     var t = e.uint();
     result.flags = t;
@@ -10877,6 +10925,9 @@ window.TL_SCHEMA_FULL = {
     }
     if (t & 4) {
       result.betweenDelay = e.int();
+    }
+    if (t & 8) {
+      result.firstAfterPosts = e.int();
     }
     result.messages = e.vector(e.object);
     result.chats = e.vector(e.object);
@@ -13661,6 +13712,7 @@ window.TL_SCHEMA_FULL = {
     result.limitedPerUser = !!(t & 256);
     result.peerColorAvailable = !!(t & 1024);
     result.auction = !!(t & 2048);
+    result.new = !!(t & 16384);
     result.id = e.long();
     result.sticker = e.object();
     result.stars = e.long();
@@ -14804,7 +14856,7 @@ window.TL_SCHEMA_FULL = {
     }
     return result;
   },
-  1076577429: function (e) {
+  3935290381: function (e) {
     var result = { _: `inputMessageReadMetric` };
     result.msgId = e.int();
     result.viewId = e.long();
@@ -14812,6 +14864,23 @@ window.TL_SCHEMA_FULL = {
     result.activeTimeInViewMs = e.int();
     result.heightToViewportRatioPermille = e.int();
     result.seenRangeRatioPermille = e.int();
+    var t = e.uint();
+    result.flags = t;
+    if (t & 1) {
+      result.recommendationId = e.long();
+    }
+    if (t & 2) {
+      result.recommendationRank = e.int();
+    }
+    if (t & 4) {
+      result.recommendationRole = e.string();
+    }
+    if (t & 8) {
+      result.surface = e.string();
+    }
+    if (t & 16) {
+      result.eventTime = e.int();
+    }
     return result;
   },
   1012971041: function (e) {
@@ -15493,6 +15562,11 @@ window.TL_SCHEMA_FULL = {
     result.action = e.object();
     return result;
   },
+  2675409911: function (e) {
+    var result = { _: `walletTransactionPeerStaking` };
+    result.action = e.object();
+    return result;
+  },
   2502803779: function (e) {
     var result = { _: `walletTransaction` };
     var t = e.uint();
@@ -16043,6 +16117,340 @@ window.TL_SCHEMA_FULL = {
     result.document = e.object();
     result.languages = e.vector(e.string);
     result.version = e.int();
+    return result;
+  },
+  2082111522: function (e) {
+    var result = { _: `botProfileWidget` };
+    var t = e.uint();
+    result.flags = t;
+    result.canQuery = !!(t & 1);
+    result.backgroundQuery = !!(t & 2);
+    result.payload = e.bytes();
+    if (t & 4) {
+      result.publicData = e.string();
+    }
+    if (t & 4) {
+      result.publicDataHash = e.long();
+    }
+    if (t & 8) {
+      result.chatData = e.string();
+    }
+    return result;
+  },
+  1348066419: function (e) {
+    var result = { _: `feedPosition` };
+    result.date = e.int();
+    result.peer = e.object();
+    result.id = e.int();
+    return result;
+  },
+  3675927811: function (e) {
+    var result = { _: `feed.feedMessagesNotModified` };
+    return result;
+  },
+  3707196601: function (e) {
+    var result = { _: `feed.feedMessages` };
+    var t = e.uint();
+    result.flags = t;
+    if (t & 1) {
+      result.maxPosition = e.object();
+    }
+    if (t & 2) {
+      result.minPosition = e.object();
+    }
+    if (t & 4) {
+      result.readMaxPosition = e.object();
+    }
+    result.messages = e.vector(e.object);
+    result.chats = e.vector(e.object);
+    result.users = e.vector(e.object);
+    return result;
+  },
+  2121511845: function (e) {
+    var result = { _: `feedItemMessage` };
+    result.message = e.object();
+    return result;
+  },
+  1697598577: function (e) {
+    var result = { _: `feedItemMessageGroup` };
+    result.messages = e.vector(e.object);
+    return result;
+  },
+  1810307195: function (e) {
+    var result = { _: `feedItemInterestCategories` };
+    return result;
+  },
+  3198250685: function (e) {
+    var result = { _: `feed.forYouFeed` };
+    var t = e.uint();
+    result.flags = t;
+    result.items = e.vector(e.object);
+    result.chats = e.vector(e.object);
+    result.users = e.vector(e.object);
+    if (t & 1) {
+      result.recommendationId = e.long();
+    }
+    return result;
+  },
+  1816553187: function (e) {
+    var result = { _: `feed.interestCategory` };
+    var t = e.uint();
+    result.flags = t;
+    result.id = e.int();
+    result.title = e.string();
+    if (t & 1) {
+      result.emoji = e.string();
+    }
+    if (t & 2) {
+      result.emojiDocumentId = e.long();
+    }
+    return result;
+  },
+  2043617685: function (e) {
+    var result = { _: `feed.interestCategoriesNotModified` };
+    return result;
+  },
+  3971362720: function (e) {
+    var result = { _: `feed.interestCategories` };
+    result.categories = e.vector(e.object);
+    result.selected = e.vector(e.int);
+    return result;
+  },
+  1871255310: function (e) {
+    var result = { _: `inputFeedEvent` };
+    result.peer = e.object();
+    result.msgId = e.int();
+    result.action = e.string();
+    result.surface = e.string();
+    var t = e.uint();
+    result.flags = t;
+    if (t & 1) {
+      result.recommendationId = e.long();
+    }
+    if (t & 2) {
+      result.recommendationRank = e.int();
+    }
+    if (t & 4) {
+      result.recommendationRole = e.string();
+    }
+    if (t & 8) {
+      result.kind = e.string();
+    }
+    if (t & 16) {
+      result.durationMs = e.int();
+    }
+    if (t & 32) {
+      result.eventTime = e.int();
+    }
+    if (t & 64) {
+      result.randomId = e.long();
+    }
+    return result;
+  },
+  389459662: function (e) {
+    var result = { _: `voipModel` };
+    result.document = e.object();
+    result.version = e.int();
+    return result;
+  },
+  2012441587: function (e) {
+    var result = { _: `walletStakingInfo` };
+    var t = e.uint();
+    result.flags = t;
+    result.halted = !!(t & 1);
+    result.depositsClosed = !!(t & 2);
+    result.apr = e.double();
+    result.staked = e.long();
+    result.available = e.long();
+    result.pendingTon = e.long();
+    result.roundClosesAt = e.int();
+    return result;
+  },
+  1050820527: function (e) {
+    var result = { _: `walletStakingPrepared` };
+    result.destination = e.string();
+    result.value = e.long();
+    result.body = e.bytes();
+    return result;
+  },
+  1438248251: function (e) {
+    var result = { _: `walletStakingActionDeposit` };
+    return result;
+  },
+  253279603: function (e) {
+    var result = { _: `walletStakingActionWithdraw` };
+    return result;
+  },
+  887385256: function (e) {
+    var result = { _: `walletStakingActionWithdrawPending` };
+    return result;
+  },
+  3104582397: function (e) {
+    var result = { _: `userFull` };
+    var t = e.uint();
+    result.flags = t;
+    result.blocked = !!(t & 1);
+    result.phoneCallsAvailable = !!(t & 16);
+    result.phoneCallsPrivate = !!(t & 32);
+    result.canPinMessage = !!(t & 128);
+    result.hasScheduled = !!(t & 4096);
+    result.videoCallsAvailable = !!(t & 8192);
+    result.voiceMessagesForbidden = !!(t & 1048576);
+    result.translationsDisabled = !!(t & 8388608);
+    result.storiesPinnedAvailable = !!(t & 67108864);
+    result.blockedMyStoriesFrom = !!(t & 134217728);
+    result.wallpaperOverridden = !!(t & 268435456);
+    result.contactRequirePremium = !!(t & 536870912);
+    result.readDatesPrivate = !!(t & 1073741824);
+    var n = e.uint();
+    result.flags2 = n;
+    result.sponsoredEnabled = !!(n & 128);
+    result.canViewRevenue = !!(n & 512);
+    result.botCanManageEmojiStatus = !!(n & 1024);
+    result.displayGiftsButton = !!(n & 65536);
+    result.noforwardsMyEnabled = !!(n & 8388608);
+    result.noforwardsPeerEnabled = !!(n & 16777216);
+    result.unofficialSecurityRisk = !!(n & 67108864);
+    result.id = e.long();
+    if (t & 2) {
+      result.about = e.string();
+    }
+    result.settings = e.object();
+    if (t & 2097152) {
+      result.personalPhoto = e.object();
+    }
+    if (t & 4) {
+      result.profilePhoto = e.object();
+    }
+    if (t & 4194304) {
+      result.fallbackPhoto = e.object();
+    }
+    result.notifySettings = e.object();
+    if (t & 8) {
+      result.botInfo = e.object();
+    }
+    if (t & 64) {
+      result.pinnedMsgId = e.int();
+    }
+    result.commonChatsCount = e.int();
+    if (t & 2048) {
+      result.folderId = e.int();
+    }
+    if (t & 16384) {
+      result.ttlPeriod = e.int();
+    }
+    if (t & 32768) {
+      result.theme = e.object();
+    }
+    if (t & 65536) {
+      result.privateForwardName = e.string();
+    }
+    if (t & 131072) {
+      result.botGroupAdminRights = e.object();
+    }
+    if (t & 262144) {
+      result.botBroadcastAdminRights = e.object();
+    }
+    if (t & 16777216) {
+      result.wallpaper = e.object();
+    }
+    if (t & 33554432) {
+      result.stories = e.object();
+    }
+    if (n & 1) {
+      result.businessWorkHours = e.object();
+    }
+    if (n & 2) {
+      result.businessLocation = e.object();
+    }
+    if (n & 4) {
+      result.businessGreetingMessage = e.object();
+    }
+    if (n & 8) {
+      result.businessAwayMessage = e.object();
+    }
+    if (n & 16) {
+      result.businessIntro = e.object();
+    }
+    if (n & 32) {
+      result.birthday = e.object();
+    }
+    if (n & 64) {
+      result.personalChannelId = e.long();
+    }
+    if (n & 64) {
+      result.personalChannelMessage = e.int();
+    }
+    if (n & 256) {
+      result.stargiftsCount = e.int();
+    }
+    if (n & 2048) {
+      result.starrefProgram = e.object();
+    }
+    if (n & 4096) {
+      result.botVerification = e.object();
+    }
+    if (n & 16384) {
+      result.sendPaidMessagesStars = e.long();
+    }
+    if (n & 32768) {
+      result.disallowedGifts = e.object();
+    }
+    if (n & 131072) {
+      result.starsRating = e.object();
+    }
+    if (n & 262144) {
+      result.starsMyPendingRating = e.object();
+    }
+    if (n & 262144) {
+      result.starsMyPendingRatingDate = e.int();
+    }
+    if (n & 1048576) {
+      result.mainTab = e.object();
+    }
+    if (n & 2097152) {
+      result.savedMusic = e.object();
+    }
+    if (n & 4194304) {
+      result.note = e.object();
+    }
+    if (n & 33554432) {
+      result.botManagerId = e.long();
+    }
+    if (n & 524288) {
+      result.walletCard = e.object();
+    }
+    if (n & 134217728) {
+      result.shareTheme = e.object();
+    }
+    return result;
+  },
+  4292502893: function (e) {
+    var result = { _: `messages.sponsoredMessages` };
+    var t = e.uint();
+    result.flags = t;
+    if (t & 1) {
+      result.postsBetween = e.int();
+    }
+    if (t & 2) {
+      result.startDelay = e.int();
+    }
+    if (t & 4) {
+      result.betweenDelay = e.int();
+    }
+    result.messages = e.vector(e.object);
+    result.chats = e.vector(e.object);
+    result.users = e.vector(e.object);
+    return result;
+  },
+  1076577429: function (e) {
+    var result = { _: `inputMessageReadMetric` };
+    result.msgId = e.int();
+    result.viewId = e.long();
+    result.timeInViewMs = e.int();
+    result.activeTimeInViewMs = e.int();
+    result.heightToViewportRatioPermille = e.int();
+    result.seenRangeRatioPermille = e.int();
     return result;
   },
   3417810183: function (e) {
