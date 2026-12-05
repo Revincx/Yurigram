@@ -428,8 +428,6 @@ public:
 		QString url);
 	[[nodiscard]] bool disclaimerAccepted(
 		const AttachWebViewBot &bot) const;
-	[[nodiscard]] bool showMainMenuNewBadge(
-		const AttachWebViewBot &bot) const;
 
 	void removeFromMenu(
 		std::shared_ptr<Ui::Show> show,

@@ -407,7 +407,10 @@ HistoryInner::HistoryInner(
 , _webPagePreviewTracker(
 	std::make_unique<HistoryView::WebPagePreviewTracker>(history))
 , _readMetricsTracker(std::make_unique<HistoryView::ReadMetricsTracker>(
-	_peer))
+	&_peer->session(),
+	[surface = HistoryView::ChatReadSurface(_peer)](not_null<HistoryItem*>) {
+		return Api::ReadMetricTag{ .surface = surface };
+	}))
 , _pathGradient(
 	HistoryView::MakePathShiftGradient(
 		controller->chatStyle(),
@@ -457,6 +460,7 @@ HistoryInner::HistoryInner(
 	) | rpl::on_next([=] {
 		registerReadMetricsActivity();
 	}, lifetime());
+	_readMetricsTracker->registerActivity(); // Opening counts.
 	_controller->gifPauseLevelChanged(
 	) | rpl::on_next([=] {
 		if (!elementAnimationsPaused()) {
@@ -1485,9 +1489,7 @@ void HistoryInner::startEffectOnRead(not_null<HistoryItem*> item) {
 void HistoryInner::paintEvent(QPaintEvent *e) {
 	const auto overlapped = _controller->contentOverlapped(this, e);
 	const auto pendingResized = hasPendingResizedItems();
-	_readMetricsTracker->setScreenActive(!overlapped
-		&& !pendingResized
-		&& _widget->markingContentsRead());
+	refreshReadMetricsScreen();
 	if (overlapped || pendingResized) {
 		return;
 	} else if (_recountedAfterPendingResizedItems) {
@@ -4135,12 +4137,11 @@ void HistoryInner::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 			}, &st::menuIconLink);
 		}
 		if (sponsored) {
-			const auto hasAbout = ranges::any_of(
-				_menu->actions(),
-				[about = tr::lng_sponsored_menu_revenued_about(tr::now)](
-						const QAction *action) {
-					return action->text() == about;
-				});
+			const auto about = tr::lng_sponsored_menu_revenued_about(tr::now);
+			const auto hasAbout = ranges::contains(
+				_menu->items(),
+				about,
+				&Ui::Menu::ItemBase::text);
 			if (!hasAbout) {
 				if (!_menu->empty()) {
 					_menu->addSeparator(&st::expandedMenuSeparator);
@@ -4404,13 +4405,13 @@ void HistoryInner::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 	if (_dragStateItem) {
 		const auto view = viewByItem(_dragStateItem);
 		const auto textItem = view ? view->textItem() : _dragStateItem;
-		const auto wasAmount = _menu->actions().size();
+		const auto wasAmount = _menu->items().size();
 		HistoryView::AddEmojiPacksAction(
 			_menu,
 			textItem ? textItem : _dragStateItem,
 			HistoryView::EmojiPacksSource::Message,
 			_controller);
-		const auto added = (_menu->actions().size() > wasAmount);
+		const auto added = (_menu->items().size() > wasAmount);
 		HistoryView::AddSelectRestrictionAction(
 			_menu,
 			textItem ? textItem : _dragStateItem,
@@ -5010,12 +5011,17 @@ void HistoryInner::markReadMetricsStale() {
 }
 
 void HistoryInner::registerReadMetricsActivity() {
-	if (_widget->markingContentsRead()) {
+	if (_widget->countingReads()) {
 		_readMetricsTracker->registerActivity();
 	}
 }
 
+void HistoryInner::refreshReadMetricsScreen() {
+	_readMetricsTracker->setScreenActive(_widget->countingReads());
+}
+
 void HistoryInner::checkActivation() {
+	refreshReadMetricsScreen();
 	if (!_widget->markingMessagesRead()) {
 		return;
 	}
@@ -5166,7 +5172,6 @@ void HistoryInner::visibleAreaUpdated(int top, int bottom) {
 	_visibleAreaTop = top;
 	_visibleAreaBottom = bottom;
 	markReadMetricsStale();
-	registerReadMetricsActivity();
 	const auto visibleAreaHeight = bottom - top;
 
 	// if history has pending resize events we should not update scrollTopItem

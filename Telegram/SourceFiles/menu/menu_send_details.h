@@ -66,6 +66,7 @@ struct Details {
 	Fn<bool()> sharingDisabled;
 	Fn<void()> toggleSharing;
 	bool replyToForward = false;
+	std::optional<bool> silentByDefault;
 };
 
 } // namespace SendMenu

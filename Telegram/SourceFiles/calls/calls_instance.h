@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
+#include "base/timer.h"
 #include "mtproto/sender.h"
 
 namespace base::Platform {
@@ -32,6 +33,10 @@ class Track;
 namespace Main {
 class Session;
 } // namespace Main
+
+namespace MTP {
+class DedicatedLoader;
+} // namespace MTP
 
 namespace Ui {
 class Show;
@@ -161,6 +166,13 @@ public:
 	[[nodiscard]] bool isSharingScreen() const;
 	[[nodiscard]] bool isQuitPrevent();
 
+	[[nodiscard]] QString voipModelPath() const;
+	[[nodiscard]] auto readVoipModel() const
+		-> std::shared_ptr<const std::vector<uint8_t>>;
+	[[nodiscard]] bool waitForVoipModel(
+		rpl::lifetime &lifetime,
+		Fn<void()> resume);
+
 private:
 	class Delegate;
 	friend class Delegate;
@@ -191,6 +203,15 @@ private:
 
 	void refreshDhConfig();
 	void refreshServerConfig(not_null<Main::Session*> session);
+	void requestVoipModels(not_null<Main::Session*> session);
+	void applyVoipModel(
+		not_null<Main::Session*> session,
+		mtpRequestId requestId,
+		const MTPDocument *document);
+	void loadVoipModel(
+		not_null<Main::Session*> session,
+		const MTPDdocument &fields);
+	void selectVoipModel(uint64 id);
 	bytes::const_span updateDhConfig(const MTPmessages_DhConfig &data);
 	bool activateUnconfirmedCall(not_null<UserData*> user);
 
@@ -230,13 +251,21 @@ private:
 
 	base::flat_map<CallId, ConferenceInvites> _conferenceInvites;
 
-	base::flat_set<std::unique_ptr<crl::semaphore>> _asyncWaiters;
+	base::flat_set<std::shared_ptr<crl::semaphore>> _asyncWaiters;
 
 	const std::unique_ptr<base::Platform::SystemMediaControls> _controls;
 	rpl::lifetime _lifetime;
 	base::flat_map<
 		not_null<Main::Session*>,
 		std::vector<base::weak_ptr<GroupCall>>> _streams;
+
+	QString _voipModelPath;
+	std::unique_ptr<MTP::DedicatedLoader> _voipModelLoader;
+	base::Timer _voipModelsTimer;
+	rpl::event_stream<> _voipModelUpdates;
+	mtpRequestId _voipModelsRequestId = 0;
+	bool _voipModelUnavailable = false;
+	bool _voipModelWaitExpired = false;
 
 };
 

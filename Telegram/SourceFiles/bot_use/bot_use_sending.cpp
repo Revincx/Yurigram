@@ -51,7 +51,7 @@ namespace {
 	if (action.replyTo) {
 		flags |= MessageFlag::HasReplyInfo;
 	}
-	if (action.options.silent) {
+	if (action.options.sendSilent()) {
 		flags |= MessageFlag::Silent;
 	}
 	if (action.options.noForwards) {

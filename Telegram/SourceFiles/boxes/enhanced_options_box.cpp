@@ -194,7 +194,7 @@ void BitrateController::prepare() {
 QString BitrateController::BitrateLabel(int boost) {
 	switch (boost) {
 		case 0:
-			return tr::lng_bitrate_controller_default(tr::now);
+			return tr::lng_chat_enhanced_default(tr::now);
 		case 1:
 			return tr::lng_bitrate_controller_64k(tr::now);
 		case 2:

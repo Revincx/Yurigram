@@ -33,7 +33,7 @@ struct SendOptions {
 	QByteArray stakeSeedHash;
 	int64 stakeNanoTon = 0;
 	int starsApproved = 0;
-	bool silent = false;
+	std::optional<bool> silent;
 	bool noForwards = false;
 	bool handleSupportSwitch = false;
 	bool invertCaption = false;
@@ -42,6 +42,8 @@ struct SendOptions {
 	bool welcomeTemplate = false;
 	crl::time ttlSeconds = 0;
 	SuggestOptions suggest;
+
+	[[nodiscard]] bool sendSilent() const;
 
 	friend inline bool operator==(
 		const SendOptions &,

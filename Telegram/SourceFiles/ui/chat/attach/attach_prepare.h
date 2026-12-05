@@ -39,6 +39,7 @@ struct PreparedFileInformation {
 		QString title;
 		QString performer;
 		QImage cover;
+		bool isOggOpus = false;
 	};
 	struct Video {
 		bool isGifv = false;
@@ -91,6 +92,7 @@ struct PreparedFile {
 	~PreparedFile();
 
 	[[nodiscard]] bool canBeInAlbumType(AlbumType album) const;
+	[[nodiscard]] bool canSendAsVoice() const;
 	[[nodiscard]] AlbumType albumType(bool sendImagesAsPhotos) const;
 	[[nodiscard]] bool isSticker() const;
 	[[nodiscard]] bool isVideoFile() const;
@@ -121,6 +123,7 @@ struct PreparedFile {
 	Type type = Type::File;
 	crl::time ttlSeconds = 0;
 	bool spoiler = false;
+	bool sendAsVoice = false;
 	bool selected = false;
 	bool sendLargePhotos = false;
 	std::shared_ptr<Media::Encode::Job> animationJob;

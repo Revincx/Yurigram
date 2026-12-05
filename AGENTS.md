@@ -119,8 +119,11 @@ The scheduled dependency monitor remains advisory and does not implement fixes.
   between platform versions and do not add patch copies inside tdesktop.
 - Keep each independent fix in a separate commit and retain its upstream
   provenance. Review applicability, prerequisites and patch interactions before
-  committing. Respect the requested validation scope; do not rebuild dependencies
-  unless the user explicitly requests it.
+  committing. Compare the fully patched source with the upstream maintenance
+  branch, including callers and ownership on each affected backend, as described
+  in `.agents/skills/dependency-watch/references/release-trust.md`. Respect the
+  requested validation scope; do not rebuild dependencies unless the user
+  explicitly requests it.
 - Push `master` to `origin/master` without force, fetch again and verify that
   every new dependency commit is reachable from the published `origin/master`.
   Only then update the applicable tdesktop revisions to those published SHAs.
@@ -131,9 +134,19 @@ The scheduled dependency monitor remains advisory and does not implement fixes.
 
 ### Build Commands
 
+Every configure, build or compile an agent starts in this checkout, of `out/`
+or any other tree, runs the build-reservation wait on the line before it:
+`python3 .agents/skills/process-inbox/scripts/workspace.py build-wait` (with
+`python` where that is the host's Python 3). It returns at once, silently,
+when no build reservation is held on this host; otherwise it waits until the
+timing leg holding one (`.agents/shared/test-loop.md`) releases it or it
+expires, at most 20 minutes, and it always exits 0. Allow for that in a
+foreground command's timeout, or run the guarded sequence in the background.
+
 **From repository root, run:**
 
 ```bash
+python3 .agents/skills/process-inbox/scripts/workspace.py build-wait
 cmake --build out --config Debug --target Telegram
 ```
 
@@ -545,6 +558,11 @@ API definitions use [TL Language](https://core.telegram.org/mtproto/TL):
 
 1. **`Telegram/SourceFiles/mtproto/scheme/mtproto.tl`** - MTProto protocol (encryption, auth, etc.)
 2. **`Telegram/SourceFiles/mtproto/scheme/api.tl`** - Telegram API (messages, users, chats, etc.)
+
+`api.tl` comes from the in-development scheme endpoint:
+
+- To refresh it, use the `update-scheme` skill (`.agents/skills/update-scheme/SKILL.md`).
+- To move the `layerN` branches onto a new base and the project branches with them, use the `update-layer` skill (`.agents/skills/update-layer/SKILL.md`).
 
 ### Making API Requests
 

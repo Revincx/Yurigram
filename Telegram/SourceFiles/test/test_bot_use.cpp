@@ -167,14 +167,18 @@ MTPMessageFwdHeader ForwardHeader(uint64 author) {
 		MTPstring(), MTPint(), MTPstring());
 }
 
-QAction *MenuAction(not_null<Ui::PopupMenu*> menu, const QString &text) {
-	for (const auto &action : menu->actions()) {
-		if (action->text() == text) {
-			return action;
+Ui::Menu::ItemBase *MenuAction(
+		not_null<Ui::PopupMenu*> menu,
+		const QString &text) {
+	for (const auto &item : menu->items()) {
+		if (item->text() == text) {
+			return item.get();
 		}
-		if (action->menu()) {
-			if (const auto found = MenuAction(
-					menu->ensureSubmenu(action, st::popupMenuWithIcons), text)) {
+		if (item->hasSubmenu()) {
+			const auto submenu = menu->ensureSubmenu(
+				item.get(),
+				st::popupMenuWithIcons);
+			if (const auto found = MenuAction(submenu, text)) {
 				return found;
 			}
 		}

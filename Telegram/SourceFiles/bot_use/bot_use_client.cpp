@@ -654,7 +654,7 @@ void Client::sendText(const Op &operation) {
 	const auto text = operation->text.value_or(TextWithEntities());
 	const auto entities = EntitiesToMTP(text.entities, _record.info.userId);
 	const auto flags = (operation->rich ? Flag::f_rich_message : Flag())
-		| (action.options.silent ? Flag::f_silent : Flag())
+		| (action.options.sendSilent() ? Flag::f_silent : Flag())
 		| (action.options.noForwards ? Flag::f_noforwards : Flag())
 		| ((action.reply || action.reply.topicRootId) ? Flag::f_reply_to : Flag())
 		| (!entities.v.isEmpty() ? Flag::f_entities : Flag())
@@ -674,7 +674,7 @@ void Client::repeatMessage(const Op &operation) {
 	const auto top = action.reply.topicRootId;
 	const auto topMsgId = top == Data::ForumTopic::kGeneralId ? MsgId() : top;
 	using Flag = MTPmessages_ForwardMessages::Flag;
-	const auto flags = (action.options.silent ? Flag::f_silent : Flag())
+	const auto flags = (action.options.sendSilent() ? Flag::f_silent : Flag())
 		| (action.options.noForwards ? Flag::f_noforwards : Flag())
 		| (topMsgId ? Flag::f_top_msg_id : Flag());
 	operation->submitted = true;
@@ -716,7 +716,7 @@ void Client::sendMedia(const Op &operation) {
 		}
 		operation->submitted = true;
 		rpc(operation, MTPmessages_SendMultiMedia(
-			MTP_flags((action.options.silent ? Flag::f_silent : Flag())
+			MTP_flags((action.options.sendSilent() ? Flag::f_silent : Flag())
 				| (action.options.noForwards ? Flag::f_noforwards : Flag())
 				| (reply ? Flag::f_reply_to : Flag())
 				| (action.options.invertCaption ? Flag::f_invert_media : Flag())),
@@ -734,7 +734,7 @@ void Client::sendMedia(const Op &operation) {
 	const auto entities = EntitiesToMTP(caption.entities, _record.info.userId);
 	operation->submitted = true;
 	rpc(operation, MTPmessages_SendMedia(
-		MTP_flags((action.options.silent ? Flag::f_silent : Flag())
+		MTP_flags((action.options.sendSilent() ? Flag::f_silent : Flag())
 			| (action.options.noForwards ? Flag::f_noforwards : Flag())
 			| (reply ? Flag::f_reply_to : Flag())
 			| (!entities.v.isEmpty() ? Flag::f_entities : Flag())

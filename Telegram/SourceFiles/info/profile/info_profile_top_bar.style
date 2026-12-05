@@ -42,11 +42,6 @@ infoLayerTopBarBlackMenu: IconButton(infoLayerTopBarMenu) {
 	iconOver: icon {{ "title_menu_dots", windowBoldFg }};
 	ripple: universalRippleAnimation;
 }
-infoTopBarColoredSearch: IconButton(infoTopBarSearch) {
-	icon: icon {{ "top_bar_search", groupCallMembersFg }};
-	iconOver: icon {{ "top_bar_search", groupCallMembersFg }};
-	ripple: universalRippleAnimation;
-}
 infoTopBarBlackSearch: IconButton(infoTopBarSearch) {
 	icon: icon {{ "top_bar_search", windowBoldFg }};
 	iconOver: icon {{ "top_bar_search", windowBoldFg }};

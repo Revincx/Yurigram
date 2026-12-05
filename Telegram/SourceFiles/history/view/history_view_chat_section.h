@@ -34,6 +34,7 @@ struct MessageToSend;
 struct SendOptions;
 struct SendAction;
 struct VideoCoverEdit;
+struct ReadMetricTag;
 } // namespace Api
 
 namespace Storage {
@@ -66,6 +67,7 @@ namespace Data {
 class RepliesList;
 class ForumTopic;
 struct DrawToReplyRequest;
+struct HistoryHeldMessages;
 } // namespace Data
 
 class SendFilesBox;
@@ -256,6 +258,7 @@ public:
 		not_null<TranslateTracker*> tracker) override;
 	std::optional<MessageExtraState::HiddenScope> listHiddenMessageScope()
 		override;
+	Api::ReadMetricTag listReadMetricTag(not_null<HistoryItem*> item) override;
 	Ui::ChatPaintContext listPreparePaintContext(
 		Ui::ChatPaintContextArgs &&args) override;
 	base::unique_qptr<Ui::PopupMenu> listFillSenderUserpicMenu(
@@ -344,6 +347,8 @@ private:
 	void updateAdaptiveLayout();
 	void saveHistoryScrollState(const ListMemento &state);
 	void saveState(not_null<ChatMemento*> memento);
+	void setNewsPost(FullMsgId id);
+	void cancelNewsReconcile();
 	void restoreState(not_null<ChatMemento*> memento);
 	[[nodiscard]] std::optional<MessageExtraState::HiddenScope>
 	currentHiddenMessageScope() const;
@@ -394,7 +399,8 @@ private:
 		TextWithTags textWithTags,
 		bool useCurrentWebPageDraft,
 		Api::SendOptions options,
-		Fn<void()> done);
+		Fn<void()> done,
+		bool fromField = false);
 	void sendReplyToForward(Api::SendOptions options);
 	void sendRichDraft(
 		std::shared_ptr<const Iv::RichPage> page,
@@ -458,9 +464,7 @@ private:
 	void setRepliesKeyboardState(MsgId id);
 	void updateBotKeyboard(History *h = nullptr, bool force = false);
 	void toggleBotKeyboard(bool manual = true);
-	void maybeUpdateLastKeyboardFromSlice(
-		const Data::MessagesSlice &slice,
-		bool force = false);
+	void maybeUpdateLastKeyboardFromSlice(const Data::MessagesSlice &slice);
 	void botCallbackSent(not_null<HistoryItem*> item);
 	[[nodiscard]] bool kbWasHidden() const;
 	[[nodiscard]] bool lastForceReplyReplied(const FullMsgId &replyTo) const;
@@ -626,6 +630,7 @@ private:
 	InfoTooltip _topToast;
 
 	FullMsgId _lastShownAt;
+	std::shared_ptr<Data::HistoryHeldMessages> _newsHeld;
 	HistoryView::CornerButtons _cornerButtons;
 	std::unique_ptr<Controls::StashManager> _stash;
 	QPointer<SendFilesBox> _sendFilesBox;
@@ -717,6 +722,12 @@ public:
 	[[nodiscard]] bool silentMissingMessage() const {
 		return _silentMissingMessage;
 	}
+	void setFromNews(bool fromNews) {
+		_fromNews = fromNews;
+	}
+	[[nodiscard]] bool fromNews() const {
+		return _fromNews;
+	}
 
 	Data::ForumTopic *topicForRemoveRequests() const override;
 	Data::SavedSublist *sublistForRemoveRequests() const override;
@@ -756,6 +767,7 @@ private:
 	bool _sendBotStart = false;
 	bool _maybeSendBotStart = false;
 	bool _listFromSharedState = false;
+	bool _fromNews = false;
 
 	rpl::lifetime _lifetime;
 

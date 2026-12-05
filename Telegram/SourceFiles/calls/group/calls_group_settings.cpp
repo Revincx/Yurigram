@@ -1,4 +1,4 @@
-﻿/*
+/*
 This file is part of Telegram Desktop,
 the official desktop application for the Telegram messaging service.
 
@@ -390,24 +390,21 @@ void SettingsBox(
 			Core::App().saveSettingsDelayed();
 		}, layout->lifetime());
 
-	AddButtonWithIcon(
-		layout,
-		tr::lng_settings_stereo_mode(),
-		st::groupCallSettingsButton
-	)->toggleOn(
-		rpl::single(EnhancedSettings::Get(EnhancedSettings::Option::StereoMode))
-	)->toggledChanges(
-	) | rpl::filter([=](bool toggled) {
-		return toggled != EnhancedSettings::Get(
-			EnhancedSettings::Option::StereoMode);
-	}) | rpl::on_next([=](bool toggled) {
-		call->setStereoMode(toggled);
-		if (call->muted() == MuteState::Active) {
-			call->setMuted(MuteState::Muted);
-			call->setMutedAndUpdate(MuteState::Active);
-		}
-		EnhancedSettings::Set(EnhancedSettings::Option::StereoMode, toggled);
-	}, layout->lifetime());
+		const auto stereoMode = EnhancedSettings::Option::StereoMode;
+		AddButtonWithIcon(
+			layout,
+			tr::lng_settings_stereo_mode(),
+			st::groupCallSettingsButton
+		)->toggleOn(rpl::single(
+			EnhancedSettings::Get(stereoMode)
+		))->toggledChanges(
+		) | rpl::on_next([=](bool enabled) {
+			if (enabled != EnhancedSettings::Get(stereoMode)) {
+				EnhancedSettings::Set(stereoMode, enabled);
+				call->setStereoMode(enabled);
+			}
+		}, layout->lifetime());
+
 		using GlobalShortcut = base::GlobalShortcut;
 		struct PushToTalkState {
 			rpl::variable<QString> recordText = tr::lng_group_call_ptt_shortcut();
@@ -753,6 +750,9 @@ void SettingsBox(
 				state->requestId = 0;
 				state->data.fire(std::move(data));
 			}).fail([=] {
+				if (!top) {
+					return;
+				}
 				state->requestId = 0;
 			}).send();
 		};
@@ -878,6 +878,9 @@ void SettingsBox(
 		box->setShowFinishedCallback([=] {
 			// Means we finished showing the box.
 			crl::on_main(box, [=] {
+				if (MicrophonePermissionUndecided()) {
+					return;
+				}
 				state->deviceId = std::make_unique<Webrtc::DeviceResolver>(
 					&Core::App().mediaDevices(),
 					Webrtc::DeviceType::Capture,

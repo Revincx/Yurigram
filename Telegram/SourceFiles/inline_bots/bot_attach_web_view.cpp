@@ -709,9 +709,6 @@ public:
 		const AttachWebViewBot &bot,
 		Fn<void()> callback);
 
-	bool isEnabled() const override;
-	not_null<QAction*> action() const override;
-
 	[[nodiscard]] rpl::producer<bool> forceShown() const;
 
 	void handleKeyPress(not_null<QKeyEvent*> e) override;
@@ -728,7 +725,6 @@ private:
 	void paint(Painter &p);
 
 	const std::shared_ptr<Ui::Show> _show;
-	const not_null<QAction*> _dummyAction;
 	const style::Menu &_st;
 	const AttachWebViewBot _bot;
 
@@ -751,7 +747,6 @@ BotAction::BotAction(
 	Fn<void()> callback)
 : ItemBase(parent, st)
 , _show(std::move(show))
-, _dummyAction(Ui::CreateChild<QAction>(parent))
 , _st(st)
 , _bot(bot)
 , _icon(this, _bot.media)
@@ -806,14 +801,6 @@ void BotAction::prepare() {
 	_textWidth = w - (goodWidth - textWidth);
 	setMinWidth(w);
 	update();
-}
-
-bool BotAction::isEnabled() const {
-	return true;
-}
-
-not_null<QAction*> BotAction::action() const {
-	return _dummyAction;
 }
 
 void BotAction::contextMenuEvent(QContextMenuEvent *e) {
@@ -1257,7 +1244,7 @@ void WebViewInstance::requestButton() {
 				: Flag(0))
 			| (action.replyTo ? Flag::f_reply_to : Flag(0))
 			| (action.options.sendAs ? Flag::f_send_as : Flag(0))
-			| (action.options.silent ? Flag::f_silent : Flag(0))),
+			| (action.options.sendSilent() ? Flag::f_silent : Flag(0))),
 		action.history->peer->input(),
 		_bot->inputUser(),
 		MTP_bytes(_button.url),
@@ -1589,7 +1576,7 @@ void WebViewInstance::started(uint64 queryId) {
 			MTP_flags(Flag(0)
 				| (action.replyTo ? Flag::f_reply_to : Flag(0))
 				| (action.options.sendAs ? Flag::f_send_as : Flag(0))
-				| (action.options.silent ? Flag::f_silent : Flag(0))),
+				| (action.options.sendSilent() ? Flag::f_silent : Flag(0))),
 			action.history->peer->input(),
 			_bot->inputUser(),
 			MTP_long(queryId),
@@ -2746,13 +2733,6 @@ bool AttachWebView::disclaimerAccepted(const AttachWebViewBot &bot) const {
 	return _disclaimerAccepted.contains(bot.user);
 }
 
-bool AttachWebView::showMainMenuNewBadge(
-		const AttachWebViewBot &bot) const {
-	return bot.inMainMenu
-		&& bot.disclaimerRequired
-		&& !disclaimerAccepted(bot);
-}
-
 void AttachWebView::requestAddToMenu(
 		not_null<UserData*> bot,
 		Fn<void(AddToMenuResult, PeerTypes supported)> done) {
@@ -3123,7 +3103,7 @@ std::unique_ptr<Ui::DropdownMenu> MakeAttachBotsMenu(
 				});
 		}, &st::menuIconLinks);
 	}
-	const auto moneyIndex = int(raw->actions().size());
+	const auto moneyIndex = int(raw->items().size());
 	if (!botUse && peer->canCreatePolls(false)) {
 		raw->addAction(tr::lng_polls_menu_item(tr::now), [=] {
 			const auto action = actionFactory();
@@ -3229,7 +3209,7 @@ std::unique_ptr<Ui::DropdownMenu> MakeAttachBotsMenu(
 		}, action->lifetime());
 		raw->addAction(std::move(action));
 	}
-	if (raw->actions().empty()) {
+	if (raw->items().empty()) {
 		return nullptr;
 	}
 	if (const auto user = peer->asUser()) {
@@ -3248,7 +3228,7 @@ std::unique_ptr<Ui::DropdownMenu> MakeAttachBotsMenu(
 			return Wallet::CanOfferSendMoney(user);
 		};
 		struct MoneyState {
-			QAction *action = nullptr;
+			Ui::Menu::ItemBase *action = nullptr;
 			bool queued = false;
 		};
 		const auto state = raw->lifetime().make_state<MoneyState>();
@@ -3262,29 +3242,24 @@ std::unique_ptr<Ui::DropdownMenu> MakeAttachBotsMenu(
 			menu->finishAnimating();
 			menu->clearSelection();
 			if (wanted) {
-				const auto action = Ui::Menu::CreateAction(
-					menu,
-					tr::lng_wallet_menu(tr::now),
-					crl::guard(controller, crl::guard(session, [=] {
-						if (canOffer()) {
-							Wallet::OpenSendMoney(controller, user);
-						}
-					})));
+				const auto sendMoney = crl::guard(session, [=] {
+					if (canOffer()) {
+						Wallet::OpenSendMoney(controller, user);
+					}
+				});
+				const auto callback = crl::guard(controller, sendMoney);
 				state->action = menu->insertAction(
 					moneyIndex,
 					base::make_unique_q<Ui::Menu::Action>(
 						menu,
 						menu->st(),
-						action,
+						tr::lng_wallet_menu(tr::now),
+						callback,
 						&st::walletMenuIcon,
 						&st::walletMenuIcon));
 			} else {
 				state->action = nullptr;
 				menu->removeAction(moneyIndex);
-				const auto &remaining = menu->actions();
-				for (auto i = 0; i != int(remaining.size()); ++i) {
-					menu->itemForAction(remaining[i])->setIndex(i);
-				}
 			}
 		};
 		const auto schedule = [=] {

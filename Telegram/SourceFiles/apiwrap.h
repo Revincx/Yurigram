@@ -33,6 +33,7 @@ struct RichPage;
 } // namespace Iv
 
 namespace Data {
+struct SharedContact;
 enum class LoadDirection : char;
 struct MessagePosition;
 struct ReactionId;
@@ -102,6 +103,10 @@ class ComposeWithAi;
 class Transcribes;
 class Premium;
 class ReadMetrics;
+class FeedEvents;
+class NewsReadMark;
+class NewsInterests;
+class NewsVisit;
 class Usernames;
 class Websites;
 
@@ -306,8 +311,15 @@ public:
 	[[nodiscard]] std::vector<not_null<DocumentData*>> *stickersByEmoji(
 		const QString &key);
 
-	void joinChannel(not_null<ChannelData*> channel);
+	enum class JoinChannelMode {
+		Chats,
+		News,
+	};
+	void joinChannel(
+		not_null<ChannelData*> channel,
+		JoinChannelMode mode = JoinChannelMode::Chats);
 	void leaveChannel(not_null<ChannelData*> channel);
+	void moveChannelToNews(not_null<ChannelData*> channel);
 
 	void requestNotifySettings(const MTPInputNotifyPeer &peer);
 	void updateNotifySettingsDelayed(not_null<const Data::Thread*> thread);
@@ -333,7 +345,8 @@ public:
 	void requestHistory(
 		not_null<History*> history,
 		MsgId messageId,
-		SliceType slice);
+		SliceType slice,
+		Fn<void(const MTPmessages_Messages&)> received = nullptr);
 	void requestSharedMedia(
 		not_null<PeerData*> peer,
 		MsgId topicRootId,
@@ -360,7 +373,7 @@ public:
 		return _sendActions.events();
 	}
 	void sendAction(const SendAction &action);
-	void finishForwarding(const SendAction &action);
+	void finishForwarding(const SendAction &action, bool forward = true);
 	FullMsgId forwardMessages(
 		Data::ResolvedForwardDraft &&draft,
 		SendAction action,
@@ -371,6 +384,10 @@ public:
 		const SendAction &action,
 		FnMut<void()> &&successCallback = nullptr);
 	void shareContact(
+		const Data::SharedContact &contact,
+		const SendAction &action,
+		const TextWithTags &caption);
+	void shareContact(
 		const QString &phone,
 		const QString &firstName,
 		const QString &lastName,
@@ -379,7 +396,8 @@ public:
 	void shareContact(
 		not_null<UserData*> user,
 		const SendAction &action,
-		Fn<void(bool)> done = nullptr);
+		Fn<void(bool)> done = nullptr,
+		const TextWithTags &caption = {});
 	void applyAffectedMessages(
 		not_null<PeerData*> peer,
 		const MTPmessages_AffectedMessages &result);
@@ -431,14 +449,18 @@ public:
 		std::shared_ptr<const Iv::RichPage> page,
 		const MTPInputRichMessage &richMessage,
 		SendAction action);
-	void sendMessage(
+	MsgId sendMessage(
 		MessageToSend &&message,
-		std::optional<MsgId> localMessageId = std::nullopt);
+		std::optional<MsgId> localMessageId = std::nullopt,
+		Fn<void(bool)> finished = nullptr,
+		bool commandOnly = false);
 	void sendBotStart(
 		std::shared_ptr<Ui::Show> show,
 		not_null<UserData*> bot,
 		PeerData *chat = nullptr,
-		const QString &startTokenForChat = QString());
+		const QString &startTokenForChat = QString(),
+		Fn<void(bool)> finished = nullptr,
+		bool commandOnly = false);
 	void sendInlineResult(
 		not_null<UserData*> bot,
 		not_null<InlineBots::Result*> data,
@@ -483,6 +505,10 @@ public:
 	[[nodiscard]] Api::ChatLinks &chatLinks();
 	[[nodiscard]] Api::ViewsManager &views();
 	[[nodiscard]] Api::ReadMetrics &readMetrics();
+	[[nodiscard]] Api::FeedEvents &feedEvents();
+	[[nodiscard]] Api::NewsReadMark &newsReadMark();
+	[[nodiscard]] Api::NewsInterests &newsInterests();
+	[[nodiscard]] Api::NewsVisit &newsVisit();
 	[[nodiscard]] Api::ConfirmPhone &confirmPhone();
 	[[nodiscard]] Api::PeerPhoto &peerPhoto();
 	[[nodiscard]] Api::Stories &stories();
@@ -503,6 +529,7 @@ public:
 	[[nodiscard]] Api::BotInfoLocalizations &botInfoLocalizations();
 
 	void updatePrivacyLastSeens();
+	void refreshFavedStickers();
 
 	static constexpr auto kJoinErrorDuration = 5 * crl::time(1000);
 
@@ -624,6 +651,8 @@ private:
 		const QString &firstName,
 		const QString &lastName,
 		UserId userId,
+		const QString &vcard,
+		const TextWithTags &caption,
 		const SendAction &action,
 		Fn<void(bool)> done);
 
@@ -789,7 +818,9 @@ private:
 			const HistoryRequest&,
 			const HistoryRequest&) = default;
 	};
-	base::flat_set<HistoryRequest> _historyRequests;
+	base::flat_map<
+		HistoryRequest,
+		std::vector<Fn<void(const MTPmessages_Messages&)>>> _historyRequests;
 
 	struct GlobalMediaRequest {
 		SharedMediaType mediaType = {};
@@ -864,6 +895,10 @@ private:
 	const std::unique_ptr<Api::ChatLinks> _chatLinks;
 	const std::unique_ptr<Api::ViewsManager> _views;
 	const std::unique_ptr<Api::ReadMetrics> _readMetrics;
+	const std::unique_ptr<Api::FeedEvents> _feedEvents;
+	const std::unique_ptr<Api::NewsReadMark> _newsReadMark;
+	const std::unique_ptr<Api::NewsInterests> _newsInterests;
+	const std::unique_ptr<Api::NewsVisit> _newsVisit;
 	const std::unique_ptr<Api::ConfirmPhone> _confirmPhone;
 	const std::unique_ptr<Api::PeerPhoto> _peerPhoto;
 	const std::unique_ptr<Api::Stories> _stories;
