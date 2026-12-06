@@ -204,6 +204,7 @@ enum class ExtraContextMenuOption : int {
 	HideMessage = 2,
 	ViewAsJson = 3,
 	MoreForward = 4,
+	Preview = 5,
 };
 
 struct IntegerConstraint {

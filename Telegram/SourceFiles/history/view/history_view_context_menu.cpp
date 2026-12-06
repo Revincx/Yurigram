@@ -36,6 +36,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "chat_helpers/message_field.h" // FactcheckFieldIniter.
 #include "core/application.h"
 #include "core/click_handler_types.h"
+#include "core/enhanced_settings.h"
 #include "core/file_utilities.h"
 #include "core/msg_extra_state.h"
 #include "data/components/ephemeral_messages.h"
@@ -56,6 +57,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_stories.h"
 #include "data/data_user.h"
 #include "facades.h"
+#include "history/view/controls/history_view_messages_preview_box.h"
 #include "history/view/controls/history_view_suggest_options.h"
 #include "history/view/media/menu/history_view_poll_menu.h"
 #include "history/view/media/history_view_media.h"
@@ -1749,6 +1751,19 @@ void AddMessageActions(
 	AddMsgsFromUserAction(menu, request, list);
 	AddForwardAction(menu, request, list);
 	AddRepeaterAction(menu, request, list);
+	if (list->elementContext() != Context::ChatPreview) {
+		if (request.overSelection && !request.selectedItems.empty()) {
+			AddMessagePreviewAction(
+				menu,
+				list->controller(),
+				ExtractIdsList(request.selectedItems));
+		} else if (request.item && request.selectedItems.empty()) {
+			AddMessagePreviewAction(
+				menu,
+				list->controller(),
+				{ request.item->fullId() });
+		}
+	}
 	AddHideMessageAction(menu, request, list);
 	AddOfferAction(menu, request, list);
 	AddSendNowAction(menu, request, list);
@@ -2112,6 +2127,34 @@ void InsertPollVoteRestrictionsLabel(
 ContextMenuRequest::ContextMenuRequest(
 	not_null<Window::SessionNavigation*> navigation)
 : navigation(navigation) {
+}
+
+void AddMessagePreviewAction(
+		not_null<Ui::PopupMenu*> menu,
+		not_null<Window::SessionController*> controller,
+		MessageIdsList ids) {
+	if (ids.empty()
+		|| !EnhancedSettings::HasExtraContextMenuOption(
+			EnhancedSettings::ExtraContextMenuOption::Preview)) {
+		return;
+	}
+	const auto &owner = controller->session().data();
+	if (!ranges::all_of(ids, [&](FullMsgId id) {
+		const auto item = owner.message(id);
+		return item
+			&& item->isRegular()
+			&& !item->isEmpty()
+			&& !item->isEphemeral()
+			&& !ItemHasTtl(item);
+	})) {
+		return;
+	}
+	menu->addAction(
+		tr::lng_context_preview_message(tr::now),
+		[show = controller->uiShow(), ids = std::move(ids)] {
+			Controls::ShowMessagesPreview({ .show = show, .ids = ids });
+		},
+		&st::menuIconShowInChat);
 }
 
 bool AddBotUseRepeaterAction(

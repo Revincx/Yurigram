@@ -231,6 +231,7 @@ struct DecodeEnhancedSettingsResult {
 				u"forward"_q,
 				u"repeater"_q,
 				u"json"_q,
+				u"preview"_q,
 				u"context"_q,
 				u"menu"_q,
 			},

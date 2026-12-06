@@ -64,6 +64,11 @@ base::unique_qptr<Ui::PopupMenu> FillContextMenu(
 	not_null<ListWidget*> list,
 	const ContextMenuRequest &request);
 
+void AddMessagePreviewAction(
+	not_null<Ui::PopupMenu*> menu,
+	not_null<Window::SessionController*> controller,
+	MessageIdsList ids);
+
 [[nodiscard]] bool AddBotUseRepeaterAction(
 	not_null<Ui::PopupMenu*> menu,
 	not_null<History*> history,

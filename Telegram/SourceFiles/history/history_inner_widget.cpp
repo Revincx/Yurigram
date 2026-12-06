@@ -3612,6 +3612,23 @@ void HistoryInner::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 			&st::menuIconUnpin);
 	};
 
+	const auto addPreviewAction = [&](HistoryItem *item) {
+		if (isUponSelected > 1) {
+			auto ids = getSelectedItems();
+			if (int(ids.size()) == selectedState.count) {
+				HistoryView::AddMessagePreviewAction(
+					_menu,
+					controller,
+					std::move(ids));
+			}
+		} else if (item && isUponSelected != -2) {
+			HistoryView::AddMessagePreviewAction(
+				_menu,
+				controller,
+				{ item->fullId() });
+		}
+	};
+
 	const auto addTodoListAction = [&](HistoryItem *item) {
 		if (!item || !Window::PeerMenuShowAddTodoListTasks(item)) {
 			return;
@@ -3716,6 +3733,7 @@ void HistoryInner::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 					selectedItemsForExport(),
 					this);
 			}
+			addPreviewAction(item);
 			if (EnhancedSettings::HasExtraContextMenuOption(EnhancedSettings::ExtraContextMenuOption::HideMessage)) {
 				const auto ids = getSelectedItems();
 				if (!ids.empty()) {
@@ -3880,6 +3898,7 @@ void HistoryInner::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 						Api::AddOfferToMessage(_controller->uiShow(), itemId);
 					}, &st::menuIconTagSell);
 				}
+				addPreviewAction(item);
 				if (EnhancedSettings::HasExtraContextMenuOption(EnhancedSettings::ExtraContextMenuOption::HideMessage)
 					&& item->isHistoryEntry()
 					&& !item->isEmpty()) {
@@ -4192,6 +4211,7 @@ void HistoryInner::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 					selectedItemsForExport(),
 					this);
 			}
+			addPreviewAction(item);
 			if (EnhancedSettings::HasExtraContextMenuOption(EnhancedSettings::ExtraContextMenuOption::HideMessage)) {
 				const auto ids = getSelectedItems();
 				if (!ids.empty()) {
@@ -4346,6 +4366,7 @@ void HistoryInner::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 						Api::AddOfferToMessage(_controller->uiShow(), itemId);
 					}, &st::menuIconTagSell);
 				}
+				addPreviewAction(item);
 				if (EnhancedSettings::HasExtraContextMenuOption(EnhancedSettings::ExtraContextMenuOption::HideMessage)
 					&& item->isHistoryEntry()
 					&& !item->isEmpty()) {
