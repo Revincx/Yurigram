@@ -35,6 +35,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/chat/chat_style.h"
 #include "ui/chat/chat_theme.h"
 #include "ui/effects/animations.h"
+#include "ui/image/image_opaque_bounds.h"
 #include "ui/layers/generic_box.h"
 #include "ui/toast/toast.h"
 #include "ui/widgets/buttons.h"
@@ -1274,8 +1275,44 @@ QImage MessagesPreviewWrap::renderScreenshot() {
 			return QImage();
 		}
 	}
-	auto result = QImage(
+	auto messagesLayer = QImage(
 		logicalSize * ratio,
+		QImage::Format_ARGB32_Premultiplied);
+	messagesLayer.setDevicePixelRatio(ratio);
+	messagesLayer.fill(Qt::transparent);
+	{
+		auto p = Painter(&messagesLayer);
+		p.translate(0, _list->y());
+		_list->paintSnapshot(p);
+	}
+	auto croppedSize = logicalSize;
+	const auto opaque = Ui::OpaqueBounds(messagesLayer);
+	if (!opaque.isEmpty()) {
+		const auto leftPx = opaque.left();
+		const auto rightPx = opaque.left() + opaque.width();
+		const auto maxContentRightPx = (logicalSize.width()
+			- (st::msgMargin.right() - st::msgPhotoSkip)) * ratio;
+		if (rightPx < maxContentRightPx) {
+			const auto croppedWidth = (rightPx + leftPx + ratio - 1) / ratio;
+			if (croppedWidth < logicalSize.width()) {
+				croppedSize.setWidth(std::max(croppedWidth, 1));
+			}
+		}
+	}
+	if (_backgroundOptions.mode == PreviewBackgroundMode::Transparent) {
+		if (croppedSize.width() == logicalSize.width()) {
+			return messagesLayer;
+		}
+		auto cropped = messagesLayer.copy(
+			0,
+			0,
+			croppedSize.width() * ratio,
+			croppedSize.height() * ratio);
+		cropped.setDevicePixelRatio(ratio);
+		return cropped;
+	}
+	auto result = QImage(
+		croppedSize * ratio,
 		QImage::Format_ARGB32_Premultiplied);
 	result.setDevicePixelRatio(ratio);
 	if (_backgroundOptions.mode == PreviewBackgroundMode::Solid) {
@@ -1289,12 +1326,14 @@ QImage MessagesPreviewWrap::renderScreenshot() {
 			PaintChatBackgroundForScreenshot(
 				p,
 				_theme.get(),
-				logicalSize,
+				croppedSize,
 				_box->window()->height(),
 				ratio);
 		}
-		p.translate(0, _list->y());
-		_list->paintSnapshot(p);
+		p.drawImage(
+			QRect(QPoint(), croppedSize),
+			messagesLayer,
+			QRect(QPoint(), croppedSize * ratio));
 	}
 	return result;
 }
