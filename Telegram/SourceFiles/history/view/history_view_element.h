@@ -114,6 +114,7 @@ enum class ElementChatMode : char {
 struct ElementDisplayOverrides {
 	std::optional<bool> showFromName;
 	bool forceShowFromPhoto = false;
+	bool disableStickyUserpics = false;
 	bool hideDate = false;
 	bool hideBottomInfo = false;
 	bool hideReply = false;

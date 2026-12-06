@@ -9932,3 +9932,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_messages_preview_element_timestamp" = "Timestamp";
 "lng_messages_preview_element_reply" = "Reply";
 "lng_messages_preview_element_reactions" = "Reactions";
+"lng_messages_preview_copy_screenshot" = "Copy screenshot";
+"lng_messages_preview_screenshot_copied" = "Screenshot copied to clipboard.";
+"lng_messages_preview_screenshot_too_large" = "Preview is too large to copy as an image.";
+"lng_messages_preview_background" = "Background";
+"lng_messages_preview_background_chat" = "Chat background";
+"lng_messages_preview_background_solid" = "Solid color";
+"lng_messages_preview_background_transparent" = "Transparent";
+"lng_messages_preview_background_color_title" = "Background color";

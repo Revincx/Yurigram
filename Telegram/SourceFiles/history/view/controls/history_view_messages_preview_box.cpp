@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "chat_helpers/compose/compose_show.h"
 #include "core/application.h"
+#include "core/core_settings.h"
 #include "data/data_channel.h"
 #include "data/data_chat.h"
 #include "data/data_forum_topic.h"
@@ -28,13 +29,17 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history_item_components.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
+#include "mainwindow.h"
+#include "settings/sections/settings_chat.h"
 #include "settings/settings_common.h"
 #include "ui/chat/chat_style.h"
 #include "ui/chat/chat_theme.h"
 #include "ui/effects/animations.h"
 #include "ui/layers/generic_box.h"
+#include "ui/toast/toast.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/checkbox.h"
+#include "ui/widgets/color_editor.h"
 #include "ui/widgets/labels.h"
 #include "ui/wrap/slide_wrap.h"
 #include "ui/painter.h"
@@ -45,6 +50,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "window/window_session_controller.h"
 
 #include "styles/style_chat.h"
+#include "styles/style_chat_helpers.h"
 #include "styles/style_edit_peer_members.h"
 #include "styles/style_info.h"
 #include "styles/style_layers.h"
@@ -52,8 +58,36 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_settings.h"
 #include "styles/style_widgets.h"
 
+#include <QtCore/QBuffer>
+#include <QtCore/QMimeData>
+#include <QtGui/QClipboard>
+#include <QtGui/QGuiApplication>
+
+#include <array>
+#include <cmath>
+
 namespace HistoryView::Controls {
 namespace {
+
+constexpr auto kPrefShowSenderName = "messages_preview/show_sender_name";
+constexpr auto kPrefShowMemberTag = "messages_preview/show_member_tag";
+constexpr auto kPrefShowTimestamp = "messages_preview/show_timestamp";
+constexpr auto kPrefShowReply = "messages_preview/show_reply";
+constexpr auto kPrefShowReactions = "messages_preview/show_reactions";
+constexpr auto kPrefBackgroundMode = "messages_preview/background_mode";
+constexpr auto kPrefSolidColor = "messages_preview/solid_color";
+
+constexpr auto kCustomColorButtonParts = 7;
+constexpr auto kMaxScreenshotSide = 16384;
+constexpr auto kMaxScreenshotPixels = qint64(32) * 1024 * 1024;
+
+using SolidPalette = std::array<QColor, kCustomColorButtonParts>;
+
+enum class PreviewBackgroundMode : int {
+	Chat = 0,
+	Solid = 1,
+	Transparent = 2,
+};
 
 struct PreviewDisplayOptions {
 	bool showSenderName = true;
@@ -61,6 +95,11 @@ struct PreviewDisplayOptions {
 	bool showTimestamp = true;
 	bool showReply = true;
 	bool showReactions = true;
+};
+
+struct PreviewBackgroundOptions {
+	PreviewBackgroundMode mode = PreviewBackgroundMode::Chat;
+	QColor solidColor;
 };
 
 struct AvailableDisplayControls {
@@ -85,11 +124,320 @@ struct MessagesPreviewConfig {
 	Fn<void(not_null<HistoryItem*>)> onItemViewRefresh;
 };
 
-[[nodiscard]] ElementDisplayOverrides MakeDisplayOverrides(
-		const PreviewDisplayOptions &options) {
+[[nodiscard]] int PreviewTopMargin() {
+	return std::max(
+		st::msgMargin.bottom(),
+		st::historyPaddingBottom + st::msgMargin.bottom() - st::msgMargin.top());
+}
+
+[[nodiscard]] const SolidPalette &SolidColorPresets() {
+	static const auto kPresets = SolidPalette{
+		QColor(0xEE, 0xF1, 0xF5),
+		QColor(0xF3, 0xEF, 0xE6),
+		QColor(0xD9, 0xE9, 0xF7),
+		QColor(0xDC, 0xEC, 0xE1),
+		QColor(0xE9, 0xE2, 0xF6),
+		QColor(0x24, 0x2F, 0x3D),
+		QColor(0x12, 0x16, 0x1C),
+	};
+	return kPresets;
+}
+
+[[nodiscard]] const SolidPalette &CustomButtonColors() {
+	static const auto kColors = SolidPalette{
+		QColor(0x6C, 0x9C, 0xE8),
+		QColor(0xE8, 0x6C, 0x6C),
+		QColor(0xF0, 0xA8, 0x54),
+		QColor(0xF2, 0xD4, 0x5C),
+		QColor(0x63, 0xC4, 0x7A),
+		QColor(0x52, 0xB8, 0xD8),
+		QColor(0xA6, 0x78, 0xDE),
+	};
+	return kColors;
+}
+
+[[nodiscard]] std::pair<SolidPalette, int> ResolveSolidPalette(
+		const QColor &current) {
+	auto colors = SolidColorPresets();
+	const auto found = ranges::find(colors, current);
+	if (found != end(colors)) {
+		return { colors, int(found - begin(colors)) };
+	}
+	colors.back() = current;
+	return { colors, int(colors.size()) - 1 };
+}
+
+[[nodiscard]] QColor DefaultSolidColor(bool dark) {
+	const auto &presets = SolidColorPresets();
+	return dark ? presets[5] : presets[0];
+}
+
+[[nodiscard]] PreviewDisplayOptions LoadDisplayOptions() {
+	auto &settings = Core::App().settings();
 	return {
-		.showFromName = options.showSenderName,
+		.showSenderName = settings.readPref<bool>(kPrefShowSenderName, true),
+		.showMemberTag = settings.readPref<bool>(kPrefShowMemberTag, true),
+		.showTimestamp = settings.readPref<bool>(kPrefShowTimestamp, true),
+		.showReply = settings.readPref<bool>(kPrefShowReply, true),
+		.showReactions = settings.readPref<bool>(kPrefShowReactions, true),
+	};
+}
+
+[[nodiscard]] PreviewBackgroundOptions LoadBackgroundOptions(bool dark) {
+	auto &settings = Core::App().settings();
+	const auto rawMode = settings.readPref<int>(
+		kPrefBackgroundMode,
+		int(PreviewBackgroundMode::Chat));
+	const auto mode = (rawMode >= int(PreviewBackgroundMode::Chat)
+			&& rawMode <= int(PreviewBackgroundMode::Transparent))
+		? PreviewBackgroundMode(rawMode)
+		: PreviewBackgroundMode::Chat;
+	const auto rawColor = settings.readPref<int>(kPrefSolidColor, -1);
+	const auto solidColor = (rawColor >= 0 && rawColor <= 0xFFFFFF)
+		? QColor::fromRgb(QRgb(0xFF000000u | uint32(rawColor)))
+		: DefaultSolidColor(dark);
+	return {
+		.mode = mode,
+		.solidColor = solidColor,
+	};
+}
+
+void SaveBackgroundMode(PreviewBackgroundMode mode) {
+	Core::App().settings().writePref<int>(kPrefBackgroundMode, int(mode));
+	Core::App().saveSettingsDelayed();
+}
+
+void SaveSolidColor(const QColor &color) {
+	Core::App().settings().writePref<int>(
+		kPrefSolidColor,
+		int(color.rgb() & 0xFFFFFFu));
+	Core::App().saveSettingsDelayed();
+}
+
+[[nodiscard]] QBrush TransparentPreviewBrush(bool dark) {
+	const auto ratio = style::DevicePixelRatio();
+	const auto tile = 8 * ratio;
+	auto image = QImage(
+		2 * tile,
+		2 * tile,
+		QImage::Format_ARGB32_Premultiplied);
+	const auto light = dark
+		? QColor(0x28, 0x2E, 0x36)
+		: QColor(0xF0, 0xF2, 0xF5);
+	const auto shade = dark
+		? QColor(0x1F, 0x24, 0x2B)
+		: QColor(0xDC, 0xE0, 0xE6);
+	image.fill(light);
+	{
+		auto p = QPainter(&image);
+		p.fillRect(0, tile, tile, tile, shade);
+		p.fillRect(tile, 0, tile, tile, shade);
+	}
+	image.setDevicePixelRatio(ratio);
+	return QBrush(std::move(image));
+}
+
+void PaintCustomColorButton(QPainter &p) {
+	const auto &colors = CustomButtonColors();
+	p.setPen(Qt::NoPen);
+
+	const auto size = st::settingsAccentColorSize;
+	const auto smallSize = size / 8.;
+	const auto drawAround = [&](QPointF center, int index) {
+		const auto where = QPointF(
+			size * (1. + center.x()) / 2.,
+			size * (1. + center.y()) / 2.);
+		p.setBrush(colors[index]);
+		p.drawEllipse(
+			where.x() - smallSize,
+			where.y() - smallSize,
+			2 * smallSize,
+			2 * smallSize);
+	};
+	drawAround(QPointF(), 0);
+	for (auto i = 0; i != 6; ++i) {
+		const auto angle = i * M_PI / 3.;
+		const auto point = QPointF(std::cos(angle), std::sin(angle));
+		const auto adjusted = point * (1. - (2 * smallSize / size));
+		drawAround(adjusted, i + 1);
+	}
+}
+
+void PaintTiledPattern(
+		QPainter &p,
+		const QImage &prepared,
+		QSize targetSize,
+		int tileHeight,
+		int ratio) {
+	auto tiled = prepared.scaled(
+		tileHeight * ratio,
+		tileHeight * ratio,
+		Qt::KeepAspectRatio,
+		Qt::SmoothTransformation);
+	if (tiled.isNull()) {
+		return;
+	}
+	tiled.setDevicePixelRatio(ratio);
+	const auto w = tiled.width() / float64(ratio);
+	const auto h = tiled.height() / float64(ratio);
+	const auto cx = int(std::ceil(targetSize.width() / w));
+	const auto cols = ((cx / 2) * 2) + 1;
+	const auto rows = int(std::ceil(targetSize.height() / h));
+	const auto xshift = (targetSize.width() - cols * w) / 2.;
+	for (auto y = 0; y != rows; ++y) {
+		for (auto x = 0; x != cols; ++x) {
+			p.drawImage(QPointF(xshift + x * w, y * h), tiled);
+		}
+	}
+}
+
+void PaintChatBackgroundForScreenshot(
+		QPainter &p,
+		not_null<Ui::ChatTheme*> theme,
+		QSize targetSize,
+		int viewportHeight,
+		int ratio) {
+	const auto rect = QRect(QPoint(), targetSize);
+	const auto &background = theme->background();
+	if (background.colorForFill) {
+		p.fillRect(rect, *background.colorForFill);
+		return;
+	}
+	const auto &gradient = background.gradientForFill;
+	const auto &prepared = background.prepared;
+	const auto drawGradient = [&] {
+		if (!gradient.isNull()) {
+			auto hq = PainterHighQualityEnabler(p);
+			p.drawImage(rect, gradient);
+		}
+	};
+	if (background.isPattern) {
+		const auto tileHeight = std::max(viewportHeight, targetSize.width());
+		if (targetSize.height() <= tileHeight
+			&& ratio == style::DevicePixelRatio()) {
+			if (const auto request = theme->cacheBackgroundRequest(
+					QSize(targetSize.width(), tileHeight))) {
+				const auto cached = Ui::CacheBackground(request);
+				if (cached.waitingForNegativePattern) {
+					p.fillRect(rect, Qt::black);
+					return;
+				}
+				if (!gradient.isNull() && background.patternOpacity < 0.) {
+					p.fillRect(rect, Qt::black);
+				}
+				p.drawImage(QPoint(cached.x, cached.y), cached.image);
+				return;
+			}
+		}
+		if (background.waitingForNegativePattern()) {
+			p.fillRect(rect, Qt::black);
+			return;
+		}
+		if (!gradient.isNull() && background.patternOpacity < 0.) {
+			p.fillRect(rect, Qt::black);
+			auto layer = gradient.scaled(
+				targetSize * ratio,
+				Qt::IgnoreAspectRatio,
+				Qt::SmoothTransformation
+			).convertToFormat(QImage::Format_ARGB32_Premultiplied);
+			layer.setDevicePixelRatio(ratio);
+			{
+				auto lp = QPainter(&layer);
+				if (!prepared.isNull()) {
+					lp.setCompositionMode(
+						QPainter::CompositionMode_DestinationIn);
+					PaintTiledPattern(lp, prepared, targetSize, tileHeight, ratio);
+				}
+				if (background.patternOpacity > -1.) {
+					lp.setCompositionMode(QPainter::CompositionMode_SourceOver);
+					lp.setOpacity(1. + background.patternOpacity);
+					lp.fillRect(rect, Qt::black);
+				}
+			}
+			p.drawImage(0, 0, layer);
+			return;
+		}
+		drawGradient();
+		if (!prepared.isNull()) {
+			p.save();
+			if (!gradient.isNull()) {
+				p.setCompositionMode(QPainter::CompositionMode_SoftLight);
+				p.setOpacity(background.patternOpacity);
+			}
+			PaintTiledPattern(p, prepared, targetSize, tileHeight, ratio);
+			p.restore();
+		}
+		return;
+	}
+	if (background.tile) {
+		drawGradient();
+		const auto &tiled = background.preparedForTiled;
+		if (!tiled.isNull()) {
+			const auto w = tiled.width() / float64(style::DevicePixelRatio());
+			const auto h = tiled.height() / float64(style::DevicePixelRatio());
+			const auto cols = int(std::ceil(targetSize.width() / w));
+			const auto rows = int(std::ceil(targetSize.height() / h));
+			for (auto y = 0; y != rows; ++y) {
+				for (auto x = 0; x != cols; ++x) {
+					p.drawImage(QPointF(x * w, y * h), tiled);
+				}
+			}
+		}
+		return;
+	}
+	if (!prepared.isNull()) {
+		const auto fillSize = QSize(
+			targetSize.width(),
+			std::max(targetSize.height(), viewportHeight));
+		auto hq = PainterHighQualityEnabler(p);
+		const auto rects = Ui::ComputeChatBackgroundRects(
+			fillSize,
+			prepared.size());
+		p.drawImage(rects.to, prepared, rects.from);
+		return;
+	}
+	if (!gradient.isNull()) {
+		drawGradient();
+		return;
+	}
+	p.fillRect(rect, st::windowBg);
+}
+
+void CopyImageToClipboard(QImage image) {
+	auto mime = std::make_unique<QMimeData>();
+	auto bytes = QByteArray();
+	{
+		auto buffer = QBuffer(&bytes);
+		if (buffer.open(QIODevice::WriteOnly) && image.save(&buffer, "PNG")) {
+			mime->setData(u"image/png"_q, bytes);
+		}
+	}
+	mime->setImageData(std::move(image));
+	QGuiApplication::clipboard()->setMimeData(mime.release());
+}
+
+[[nodiscard]] rpl::producer<QString> BackgroundModeLabel(
+		PreviewBackgroundMode mode) {
+	switch (mode) {
+	case PreviewBackgroundMode::Chat:
+		return tr::lng_messages_preview_background_chat();
+	case PreviewBackgroundMode::Solid:
+		return tr::lng_messages_preview_background_solid();
+	case PreviewBackgroundMode::Transparent:
+		return tr::lng_messages_preview_background_transparent();
+	}
+	Unexpected("Mode in BackgroundModeLabel.");
+}
+
+[[nodiscard]] ElementDisplayOverrides MakeDisplayOverrides(
+		const PreviewDisplayOptions &options,
+		const AvailableDisplayControls &available) {
+	return {
+		.showFromName = available.senderName
+			? options.showSenderName
+			: true,
 		.forceShowFromPhoto = true,
+		.disableStickyUserpics = true,
 		.hideDate = true,
 		.hideBottomInfo = !options.showTimestamp,
 		.hideReply = !options.showReply,
@@ -214,6 +562,51 @@ struct MessagesPreviewConfig {
 	return result;
 }
 
+class SolidColorPalette final : public base::has_weak_ptr {
+public:
+	SolidColorPalette(
+		not_null<Ui::VerticalLayout*> container,
+		std::shared_ptr<Ui::Show> show,
+		QColor initialColor);
+
+	void setShown(bool shown, anim::type animated);
+	[[nodiscard]] rpl::producer<QColor> selected() const;
+
+private:
+	class Button final {
+	public:
+		Button(
+			not_null<QWidget*> parent,
+			std::optional<QColor> color,
+			bool selected);
+
+		void moveToLeft(int x, int y);
+		void update(QColor color, bool selected);
+		[[nodiscard]] rpl::producer<> clicks() const;
+		[[nodiscard]] QColor color() const;
+
+	private:
+		void paint();
+
+		Ui::AbstractButton _widget;
+		std::optional<QColor> _color;
+		Ui::Animations::Simple _selectedAnimation;
+		bool _selected = false;
+
+	};
+
+	void applyColor(QColor color);
+	void selectCustom();
+	void updateInnerGeometry();
+
+	const std::shared_ptr<Ui::Show> _show;
+	const not_null<Ui::SlideWrap<>*> _outer;
+	std::vector<std::unique_ptr<Button>> _buttons;
+	QColor _current;
+	rpl::event_stream<QColor> _selected;
+
+};
+
 class MessagesPreviewWrap final
 	: public Ui::RpWidget
 	, private WindowListDelegate {
@@ -226,6 +619,10 @@ public:
 
 	void setInnerFocus();
 	void setDisplayOptions(const PreviewDisplayOptions &options);
+	void setBackgroundOptions(const PreviewBackgroundOptions &options);
+	[[nodiscard]] PreviewBackgroundOptions backgroundOptions() const;
+	[[nodiscard]] int measureDesiredWidth(int minWidth, int maxWidth);
+	[[nodiscard]] QImage renderScreenshot();
 
 private:
 	void visibleTopBottomUpdated(int top, int bottom) override;
@@ -308,6 +705,8 @@ private:
 	const ElementDisplayOverrides &listDisplayOverrides() const override;
 
 	void rebuildOrder(const MessageIdsList &ids);
+	void ensureViewerInited();
+	void repaintAll();
 
 	const not_null<Ui::GenericBox*> _box;
 	const not_null<Main::Session*> _session;
@@ -323,7 +722,10 @@ private:
 	std::unique_ptr<Ui::ChatTheme> _theme;
 	rpl::lifetime _themeLifetime;
 	const std::unique_ptr<Ui::ChatStyle> _style;
+	const std::optional<AvailableDisplayControls> _availableControls;
 	ElementDisplayOverrides _displayOverrides;
+	PreviewBackgroundOptions _backgroundOptions;
+	QBrush _transparentBrush;
 	rpl::variable<MessageIdsList> _ids;
 	base::flat_map<FullMsgId, int> _order;
 	base::flat_set<not_null<HistoryItem*>> _ownedItems;
@@ -333,6 +735,177 @@ private:
 	bool _viewerInited = false;
 
 };
+
+SolidColorPalette::Button::Button(
+	not_null<QWidget*> parent,
+	std::optional<QColor> color,
+	bool selected)
+: _widget(parent.get())
+, _color(color)
+, _selected(selected) {
+	_widget.show();
+	_widget.setIsListItem(true);
+	_widget.resize(st::settingsAccentColorSize, st::settingsAccentColorSize);
+	_widget.paintRequest(
+	) | rpl::on_next([=] {
+		paint();
+	}, _widget.lifetime());
+}
+
+void SolidColorPalette::Button::moveToLeft(int x, int y) {
+	_widget.moveToLeft(x, y);
+}
+
+void SolidColorPalette::Button::update(QColor color, bool selected) {
+	if (_color != color) {
+		_color = color;
+		_widget.update();
+	}
+	if (_selected != selected) {
+		_selected = selected;
+		_selectedAnimation.start(
+			[=] { _widget.update(); },
+			_selected ? 0. : 1.,
+			_selected ? 1. : 0.,
+			st::defaultRadio.duration * 2);
+	}
+}
+
+rpl::producer<> SolidColorPalette::Button::clicks() const {
+	return _widget.clicks() | rpl::to_empty;
+}
+
+QColor SolidColorPalette::Button::color() const {
+	Expects(_color.has_value());
+
+	return *_color;
+}
+
+void SolidColorPalette::Button::paint() {
+	auto p = QPainter(&_widget);
+	auto hq = PainterHighQualityEnabler(p);
+
+	if (_color) {
+		const auto size = st::settingsAccentColorSize;
+		Settings::PaintRoundColorButton(
+			p,
+			size,
+			*_color,
+			_selectedAnimation.value(_selected ? 1. : 0.));
+		p.setOpacity(1.);
+		p.setBrush(Qt::NoBrush);
+		p.setPen(QPen(QColor(128, 128, 128, 60), st::lineWidth));
+		const auto half = st::lineWidth / 2.;
+		p.drawEllipse(QRectF(0, 0, size, size).marginsRemoved(
+			{ half, half, half, half }));
+	} else {
+		PaintCustomColorButton(p);
+	}
+}
+
+SolidColorPalette::SolidColorPalette(
+	not_null<Ui::VerticalLayout*> container,
+	std::shared_ptr<Ui::Show> show,
+	QColor initialColor)
+: _show(std::move(show))
+, _outer(container->add(
+	object_ptr<Ui::SlideWrap<>>(
+		container,
+		object_ptr<Ui::RpWidget>(container))))
+, _current(initialColor) {
+	const auto inner = _outer->entity();
+	const auto [colors, selected] = ResolveSolidPalette(initialColor);
+	_buttons.reserve(colors.size() + 1);
+	for (auto i = 0; i != int(colors.size()); ++i) {
+		_buttons.push_back(std::make_unique<Button>(
+			inner,
+			colors[i],
+			i == selected));
+		_buttons.back()->clicks(
+		) | rpl::on_next([=] {
+			const auto color = _buttons[i]->color();
+			applyColor(color);
+			_selected.fire_copy(color);
+		}, inner->lifetime());
+	}
+	_buttons.push_back(std::make_unique<Button>(
+		inner,
+		std::nullopt,
+		false));
+	_buttons.back()->clicks(
+	) | rpl::on_next([=] {
+		selectCustom();
+	}, inner->lifetime());
+
+	inner->resize(
+		inner->width(),
+		st::defaultVerticalListSkip * 2 + st::settingsAccentColorSize);
+	inner->widthValue(
+	) | rpl::on_next([=] {
+		updateInnerGeometry();
+	}, inner->lifetime());
+}
+
+void SolidColorPalette::setShown(bool shown, anim::type animated) {
+	_outer->toggle(shown, animated);
+}
+
+rpl::producer<QColor> SolidColorPalette::selected() const {
+	return _selected.events();
+}
+
+void SolidColorPalette::applyColor(QColor color) {
+	_current = color;
+	const auto [colors, selected] = ResolveSolidPalette(color);
+	for (auto index = 0; index != int(colors.size()); ++index) {
+		_buttons[index]->update(colors[index], index == selected);
+	}
+}
+
+void SolidColorPalette::selectCustom() {
+	const auto current = _current;
+	_show->showBox(Box([=](not_null<Ui::GenericBox*> box) {
+		const auto editor = box->addRow(object_ptr<ColorEditor>(
+			box,
+			ColorEditor::Mode::HSL,
+			current));
+		const auto save = crl::guard(this, [=] {
+			const auto chosen = editor->color();
+			applyColor(chosen);
+			_selected.fire_copy(chosen);
+			box->closeBox();
+		});
+		editor->submitRequests(
+		) | rpl::on_next(save, editor->lifetime());
+		box->setFocusCallback([=] {
+			editor->setInnerFocus();
+		});
+		box->addButton(tr::lng_settings_save(), save);
+		box->addButton(tr::lng_cancel(), [=] { box->closeBox(); });
+		box->setTitle(tr::lng_messages_preview_background_color_title());
+		box->setWidth(editor->width());
+	}));
+}
+
+void SolidColorPalette::updateInnerGeometry() {
+	const auto count = int(_buttons.size());
+	const auto inner = _outer->entity();
+	const auto size = st::settingsAccentColorSize;
+	const auto padding = st::powerSavingButton.padding;
+	const auto width = inner->width() - padding.left() - padding.right();
+	if (width < size * count) {
+		return;
+	}
+	const auto skip = std::min(
+		(width - size * count) / float64(count - 1),
+		float64(size));
+	const auto y = st::defaultVerticalListSkip;
+	auto x = float64(padding.left());
+	for (const auto &button : _buttons) {
+		button->moveToLeft(int(base::SafeRound(x)), y);
+		x += size + skip;
+	}
+}
 
 MessagesPreviewWrap::MessagesPreviewWrap(
 	not_null<Ui::GenericBox*> box,
@@ -351,20 +924,14 @@ MessagesPreviewWrap::MessagesPreviewWrap(
 , _scrollToBottom(config.scrollToBottom)
 , _onItemViewRefresh(std::move(config.onItemViewRefresh))
 , _style(std::make_unique<Ui::ChatStyle>(_session->colorIndicesValue()))
-, _displayOverrides(config.displayControls
-	? MakeDisplayOverrides(PreviewDisplayOptions())
+, _availableControls(config.displayControls)
+, _displayOverrides(_availableControls
+	? MakeDisplayOverrides(LoadDisplayOptions(), *_availableControls)
 	: ElementDisplayOverrides())
 , _ids(std::move(config.ids))
 , _ownedItems(begin(config.ownedItems), end(config.ownedItems)) {
 	rebuildOrder(_ids.current());
 
-	const auto repaint = [=] {
-		update();
-		if (_list) {
-			_list->update();
-		}
-		_box->update();
-	};
 	const auto applyTheme = [=](Ui::ChatTheme *source) {
 		_themeLifetime.destroy();
 		if (!source || source == controller->defaultChatTheme().get()) {
@@ -376,9 +943,14 @@ MessagesPreviewWrap::MessagesPreviewWrap(
 			_theme->setBackground(std::move(background));
 			_style->apply(source);
 		}
+		if (_availableControls) {
+			_transparentBrush = TransparentPreviewBrush(_style->dark());
+		}
 		_theme->repaintBackgroundRequests(
-		) | rpl::on_next(repaint, _themeLifetime);
-		repaint();
+		) | rpl::on_next([=] {
+			repaintAll();
+		}, _themeLifetime);
+		repaintAll();
 	};
 	if (config.usePeerTheme && _sourceHistory) {
 		Window::ChatThemeValueFromPeer(
@@ -391,12 +963,20 @@ MessagesPreviewWrap::MessagesPreviewWrap(
 	if (!_theme) {
 		applyTheme(nullptr);
 	}
+	if (_availableControls) {
+		_backgroundOptions = LoadBackgroundOptions(_style->dark());
+		style::PaletteChanged(
+		) | rpl::on_next([=] {
+			_transparentBrush = TransparentPreviewBrush(_style->dark());
+			repaintAll();
+		}, lifetime());
+	}
 
 	_list = base::make_unique_q<ListWidget>(
 		this,
 		_session,
 		static_cast<ListDelegate*>(this));
-	const auto topMargin = st::msgMargin.bottom();
+	const auto topMargin = PreviewTopMargin();
 	_list->move(0, topMargin);
 	_list->show();
 
@@ -450,20 +1030,8 @@ MessagesPreviewWrap::MessagesPreviewWrap(
 		return width > st::msgMinWidth;
 	}) | rpl::on_next([=](int width) {
 		_list->resizeToWidth(width, 0);
-		if (!_viewerInited) {
-			_viewerInited = true;
-			if (!_scrollToBottom) {
-				_list->overrideInitialScroll([] { return true; });
-			}
-			_list->refreshViewer();
-			if (_onItemViewRefresh) {
-				for (const auto &id : _ids.current()) {
-					if (const auto item = _session->data().message(id)) {
-						_onItemViewRefresh(item);
-					}
-				}
-			}
-		}
+		ensureViewerInited();
+		resize(width, topMargin + _list->height());
 	}, lifetime());
 
 	_box->setAttribute(Qt::WA_OpaquePaintEvent, false);
@@ -473,11 +1041,22 @@ MessagesPreviewWrap::MessagesPreviewWrap(
 		if (!fill.isEmpty()) {
 			auto p = QPainter(_box);
 			p.setClipRect(fill);
-			Window::SectionWidget::PaintBackground(
-				p,
-				_theme.get(),
-				QSize(_box->width(), _box->window()->height()),
-				fill);
+			switch (_backgroundOptions.mode) {
+			case PreviewBackgroundMode::Chat:
+				Window::SectionWidget::PaintBackground(
+					p,
+					_theme.get(),
+					QSize(_box->width(), _box->window()->height()),
+					fill);
+				break;
+			case PreviewBackgroundMode::Solid:
+				p.fillRect(fill, _backgroundOptions.solidColor);
+				break;
+			case PreviewBackgroundMode::Transparent:
+				p.setBrushOrigin(geometry.topLeft());
+				p.fillRect(fill, _transparentBrush);
+				break;
+			}
 		}
 	}, lifetime());
 }
@@ -498,7 +1077,10 @@ void MessagesPreviewWrap::setInnerFocus() {
 
 void MessagesPreviewWrap::setDisplayOptions(
 		const PreviewDisplayOptions &options) {
-	const auto next = MakeDisplayOverrides(options);
+	if (!_availableControls) {
+		return;
+	}
+	const auto next = MakeDisplayOverrides(options, *_availableControls);
 	if (_displayOverrides == next) {
 		return;
 	}
@@ -508,12 +1090,108 @@ void MessagesPreviewWrap::setDisplayOptions(
 	}
 }
 
+void MessagesPreviewWrap::setBackgroundOptions(
+		const PreviewBackgroundOptions &options) {
+	if (_backgroundOptions.mode == options.mode
+		&& _backgroundOptions.solidColor == options.solidColor) {
+		return;
+	}
+	_backgroundOptions = options;
+	repaintAll();
+}
+
+PreviewBackgroundOptions MessagesPreviewWrap::backgroundOptions() const {
+	return _backgroundOptions;
+}
+
+int MessagesPreviewWrap::measureDesiredWidth(int minWidth, int maxWidth) {
+	if (!_list) {
+		return minWidth;
+	}
+	_list->resizeToWidth(maxWidth, 0);
+	ensureViewerInited();
+	return std::clamp(_list->preferredContentWidth(), minWidth, maxWidth);
+}
+
+QImage MessagesPreviewWrap::renderScreenshot() {
+	if (!_list || _list->isEmpty()) {
+		return QImage();
+	}
+	const auto logicalSize = size();
+	if (logicalSize.isEmpty()) {
+		return QImage();
+	}
+	const auto fits = [&](int scale) {
+		const auto w = qint64(logicalSize.width()) * scale;
+		const auto h = qint64(logicalSize.height()) * scale;
+		return (w <= kMaxScreenshotSide)
+			&& (h <= kMaxScreenshotSide)
+			&& (w * h <= kMaxScreenshotPixels);
+	};
+	auto ratio = style::DevicePixelRatio();
+	if (!fits(ratio)) {
+		ratio = 1;
+		if (!fits(ratio)) {
+			return QImage();
+		}
+	}
+	auto result = QImage(
+		logicalSize * ratio,
+		QImage::Format_ARGB32_Premultiplied);
+	result.setDevicePixelRatio(ratio);
+	if (_backgroundOptions.mode == PreviewBackgroundMode::Solid) {
+		result.fill(_backgroundOptions.solidColor);
+	} else {
+		result.fill(Qt::transparent);
+	}
+	{
+		auto p = Painter(&result);
+		if (_backgroundOptions.mode == PreviewBackgroundMode::Chat) {
+			PaintChatBackgroundForScreenshot(
+				p,
+				_theme.get(),
+				logicalSize,
+				_box->window()->height(),
+				ratio);
+		}
+		p.translate(0, _list->y());
+		_list->paintSnapshot(p);
+	}
+	return result;
+}
+
 void MessagesPreviewWrap::rebuildOrder(const MessageIdsList &ids) {
 	_order.clear();
 	_order.reserve(ids.size());
 	for (auto i = 0; i != int(ids.size()); ++i) {
 		_order.emplace(ids[i], i);
 	}
+}
+
+void MessagesPreviewWrap::ensureViewerInited() {
+	if (_viewerInited || !_list) {
+		return;
+	}
+	_viewerInited = true;
+	if (!_scrollToBottom) {
+		_list->overrideInitialScroll([] { return true; });
+	}
+	_list->refreshViewer();
+	if (_onItemViewRefresh) {
+		for (const auto &id : _ids.current()) {
+			if (const auto item = _session->data().message(id)) {
+				_onItemViewRefresh(item);
+			}
+		}
+	}
+}
+
+void MessagesPreviewWrap::repaintAll() {
+	update();
+	if (_list) {
+		_list->update();
+	}
+	_box->update();
 }
 
 void MessagesPreviewWrap::visibleTopBottomUpdated(int top, int bottom) {
@@ -539,7 +1217,7 @@ bool MessagesPreviewWrap::listScrollTo(int top, bool syntetic) {
 		_box->scrollToY(height());
 		return true;
 	}
-	const auto target = (top > 0) ? (top + st::msgMargin.bottom()) : 0;
+	const auto target = (top > 0) ? (top + PreviewTopMargin()) : 0;
 	if (_visibleTop == target) {
 		return false;
 	}
@@ -829,12 +1507,117 @@ auto MessagesPreviewWrap::listDisplayOverrides() const
 	return _displayOverrides;
 }
 
+not_null<Ui::RippleButton*> AttachRowRipple(
+		not_null<Ui::VerticalLayout*> inner,
+		not_null<Ui::RpWidget*> content,
+		const style::margins &padding) {
+	const auto rowButton = Ui::CreateChild<Ui::RippleButton>(
+		inner,
+		st::defaultRippleAnimation);
+	rowButton->stackUnder(content);
+	rpl::combine(
+		inner->widthValue(),
+		content->geometryValue()
+	) | rpl::on_next([=](int w, const QRect &r) {
+		rowButton->setGeometry(
+			0,
+			r.y() - padding.top(),
+			w,
+			r.height() + padding.top() + padding.bottom());
+	}, rowButton->lifetime());
+	content->setAttribute(Qt::WA_TransparentForMouseEvents);
+	return rowButton;
+}
+
+not_null<Ui::RpWidget*> AttachExpandArrow(
+		not_null<Ui::SettingsButton*> button,
+		not_null<Ui::SlideWrap<Ui::VerticalLayout>*> wrap) {
+	const auto arrow = Ui::CreateChild<Ui::RpWidget>(button);
+	const auto animation = arrow->lifetime().make_state<Ui::Animations::Simple>();
+	const auto &arrowIcon = st::permissionsExpandIcon;
+	arrow->resize(arrowIcon.size());
+	arrow->paintRequest(
+	) | rpl::on_next([=, &arrowIcon] {
+		auto p = QPainter(arrow);
+		const auto center = QPointF(
+			arrowIcon.width() / 2.,
+			arrowIcon.height() / 2.);
+		const auto progress = animation->value(wrap->toggled() ? 1. : 0.);
+		auto hq = std::optional<PainterHighQualityEnabler>();
+		if (progress > 0.) {
+			hq.emplace(p);
+			p.translate(center);
+			p.rotate(progress * 180.);
+			p.translate(-center);
+		}
+		arrowIcon.paint(p, 0, 0, arrow->width());
+	}, arrow->lifetime());
+
+	wrap->toggledValue(
+	) | rpl::skip(1) | rpl::on_next([=](bool toggled) {
+		animation->start(
+			[=] { arrow->update(); },
+			toggled ? 0. : 1.,
+			toggled ? 1. : 0.,
+			st::slideWrapDuration);
+	}, button->lifetime());
+
+	button->clicks(
+	) | rpl::on_next([=] {
+		wrap->toggle(!wrap->toggled(), anim::type::normal);
+	}, button->lifetime());
+
+	return arrow;
+}
+
+void LayoutExpandHeader(
+		not_null<Ui::SettingsButton*> button,
+		not_null<Ui::FlatLabel*> label,
+		not_null<Ui::FlatLabel*> badge,
+		not_null<Ui::RpWidget*> arrow,
+		int labelLeft,
+		int rightPadding,
+		rpl::producer<> extraTrigger) {
+	const auto reposition = [=] {
+		const auto s = button->size();
+		const auto labelRight = s.width() - rightPadding;
+		const auto arrowSkip = st::rightsButtonArrowSkip;
+		const auto badgeSkip = 2 * badge->st().style.font->bold()->spacew;
+		const auto availableWidth = labelRight
+			- labelLeft
+			- arrow->width()
+			- arrowSkip;
+		badge->resizeToNaturalWidth(availableWidth);
+		label->resizeToWidth(std::max(
+			std::min(
+				label->textMaxWidth(),
+				availableWidth - badgeSkip - badge->width()),
+			0));
+		label->moveToLeft(
+			labelLeft,
+			(s.height() - label->height()) / 2);
+		const auto badgeLeft = labelLeft + label->width() + badgeSkip;
+		badge->moveToLeft(
+			badgeLeft,
+			(s.height() - badge->height()) / 2);
+		arrow->moveToLeft(
+			std::min(
+				badgeLeft + badge->width() + arrowSkip,
+				labelRight - arrow->width()),
+			(s.height() - arrow->height()) / 2);
+	};
+	rpl::merge(
+		button->sizeValue() | rpl::to_empty,
+		label->naturalWidthValue() | rpl::to_empty,
+		std::move(extraTrigger)
+	) | rpl::on_next(reposition, button->lifetime());
+}
+
 void SetupDisplayControls(
 		not_null<Ui::VerticalLayout*> container,
 		not_null<MessagesPreviewWrap*> preview,
 		const AvailableDisplayControls &available) {
 	const auto &st = st::powerSavingButton;
-	Ui::AddSkip(container, st::settingsPrivacySkipTop);
 
 	const auto button = container->add(object_ptr<Ui::SettingsButton>(
 		container,
@@ -849,12 +1632,12 @@ void SetupDisplayControls(
 
 	struct State {
 		State(const style::Toggle &st, Fn<void()> update)
-		: masterCheck(st, false, std::move(update)) {
+		: options(LoadDisplayOptions())
+		, masterCheck(st, false, std::move(update)) {
 		}
 
 		PreviewDisplayOptions options;
 		Ui::ToggleView masterCheck;
-		Ui::Animations::Simple arrowAnimation;
 		rpl::event_stream<> anyChanges;
 		std::vector<not_null<Ui::AbstractCheckView*>> innerChecks;
 		bool batchUpdating = false;
@@ -870,7 +1653,8 @@ void SetupDisplayControls(
 	const auto inner = wrap->entity();
 	const auto addOption = [&](
 			rpl::producer<TextWithEntities> label,
-			bool PreviewDisplayOptions::*member) {
+			bool PreviewDisplayOptions::*member,
+			std::string_view prefKey) {
 		auto check = std::make_unique<Ui::RoundCheckView>(
 			st::defaultCheck,
 			state->options.*member);
@@ -881,21 +1665,7 @@ void SetupDisplayControls(
 				st::settingsCheckbox,
 				std::move(check)),
 			st.padding);
-		const auto rowButton = Ui::CreateChild<Ui::RippleButton>(
-			inner,
-			st::defaultRippleAnimation);
-		rowButton->stackUnder(checkbox);
-		rpl::combine(
-			inner->widthValue(),
-			checkbox->geometryValue()
-		) | rpl::on_next([=, pad = st.padding](int w, const QRect &r) {
-			rowButton->setGeometry(
-				0,
-				r.y() - pad.top(),
-				w,
-				r.height() + pad.top() + pad.bottom());
-		}, rowButton->lifetime());
-		checkbox->setAttribute(Qt::WA_TransparentForMouseEvents);
+		const auto rowButton = AttachRowRipple(inner, checkbox, st.padding);
 		const auto checkView = checkbox->checkView();
 		rowButton->setClickedCallback([=] {
 			checkView->setChecked(
@@ -905,8 +1675,10 @@ void SetupDisplayControls(
 		checkView->checkedChanges(
 		) | rpl::on_next([=](bool value) {
 			state->options.*member = value;
+			Core::App().settings().writePref<bool>(prefKey, value);
 			state->anyChanges.fire({});
 			if (!state->batchUpdating) {
+				Core::App().saveSettingsDelayed();
 				preview->setDisplayOptions(state->options);
 			}
 		}, inner->lifetime());
@@ -916,25 +1688,30 @@ void SetupDisplayControls(
 	if (available.senderName) {
 		addOption(
 			tr::lng_messages_preview_element_sender_name(tr::marked),
-			&PreviewDisplayOptions::showSenderName);
+			&PreviewDisplayOptions::showSenderName,
+			kPrefShowSenderName);
 	}
 	if (available.memberTag) {
 		addOption(
 			tr::lng_messages_preview_element_member_tag(tr::marked),
-			&PreviewDisplayOptions::showMemberTag);
+			&PreviewDisplayOptions::showMemberTag,
+			kPrefShowMemberTag);
 	}
 	addOption(
 		tr::lng_messages_preview_element_timestamp(tr::marked),
-		&PreviewDisplayOptions::showTimestamp);
+		&PreviewDisplayOptions::showTimestamp,
+		kPrefShowTimestamp);
 	if (available.reply) {
 		addOption(
 			tr::lng_messages_preview_element_reply(tr::marked),
-			&PreviewDisplayOptions::showReply);
+			&PreviewDisplayOptions::showReply,
+			kPrefShowReply);
 	}
 	if (available.reactions) {
 		addOption(
 			tr::lng_messages_preview_element_reactions(tr::marked),
-			&PreviewDisplayOptions::showReactions);
+			&PreviewDisplayOptions::showReactions,
+			kPrefShowReactions);
 	}
 	wrap->hide(anim::type::instant);
 
@@ -1003,76 +1780,15 @@ void SetupDisplayControls(
 					+ QString::number(totalChecks));
 		}));
 	counter->setAttribute(Qt::WA_TransparentForMouseEvents);
-
-	const auto arrow = Ui::CreateChild<Ui::RpWidget>(button);
-	const auto &arrowIcon = st::permissionsExpandIcon;
-	arrow->resize(arrowIcon.size());
-	arrow->paintRequest(
-	) | rpl::on_next([=, &arrowIcon] {
-		auto p = QPainter(arrow);
-		const auto center = QPointF(
-			arrowIcon.width() / 2.,
-			arrowIcon.height() / 2.);
-		const auto progress = state->arrowAnimation.value(
-			wrap->toggled() ? 1. : 0.);
-		auto hq = std::optional<PainterHighQualityEnabler>();
-		if (progress > 0.) {
-			hq.emplace(p);
-			p.translate(center);
-			p.rotate(progress * 180.);
-			p.translate(-center);
-		}
-		arrowIcon.paint(p, 0, 0, arrow->width());
-	}, arrow->lifetime());
-
-	const auto reposition = [=, &st] {
-		const auto s = button->size();
-		const auto labelLeft = st.padding.left();
-		const auto labelRight = s.width() - st::rightsButtonToggleWidth;
-		const auto arrowSkip = st::rightsButtonArrowSkip;
-		const auto counterSkip = 2 * counter->st().style.font->bold()->spacew;
-		const auto availableWidth = labelRight
-			- labelLeft
-			- arrow->width()
-			- arrowSkip;
-		counter->resizeToNaturalWidth(availableWidth);
-		label->resizeToWidth(std::max(
-			std::min(
-				label->textMaxWidth(),
-				availableWidth - counterSkip - counter->width()),
-			0));
-		label->moveToLeft(
-			labelLeft,
-			(s.height() - label->height()) / 2);
-		const auto counterLeft = labelLeft + label->width() + counterSkip;
-		counter->moveToLeft(
-			counterLeft,
-			(s.height() - counter->height()) / 2);
-		arrow->moveToLeft(
-			std::min(
-				counterLeft + counter->width() + arrowSkip,
-				labelRight - arrow->width()),
-			(s.height() - arrow->height()) / 2);
-	};
-	rpl::merge(
-		button->sizeValue() | rpl::to_empty,
-		label->naturalWidthValue() | rpl::to_empty,
-		state->anyChanges.events_starting_with(rpl::empty_value())
-	) | rpl::on_next(reposition, button->lifetime());
-
-	wrap->toggledValue(
-	) | rpl::skip(1) | rpl::on_next([=](bool toggled) {
-		state->arrowAnimation.start(
-			[=] { arrow->update(); },
-			toggled ? 0. : 1.,
-			toggled ? 1. : 0.,
-			st::slideWrapDuration);
-	}, button->lifetime());
-
-	button->clicks(
-	) | rpl::on_next([=] {
-		wrap->toggle(!wrap->toggled(), anim::type::normal);
-	}, button->lifetime());
+	const auto arrow = AttachExpandArrow(button, wrap);
+	LayoutExpandHeader(
+		button,
+		label,
+		counter,
+		arrow,
+		st.padding.left(),
+		st::rightsButtonToggleWidth,
+		state->anyChanges.events_starting_with(rpl::empty_value()));
 
 	toggleButton->clicks(
 	) | rpl::on_next([=] {
@@ -1082,10 +1798,115 @@ void SetupDisplayControls(
 			innerCheck->setChecked(next, anim::type::normal);
 		}
 		state->batchUpdating = false;
+		Core::App().saveSettingsDelayed();
 		preview->setDisplayOptions(state->options);
 	}, button->lifetime());
+}
 
-	Ui::AddSkip(container, st::settingsPrivacySkipTop);
+void SetupBackgroundControls(
+		not_null<Ui::VerticalLayout*> container,
+		std::shared_ptr<Ui::Show> show,
+		not_null<MessagesPreviewWrap*> preview) {
+	const auto &st = st::powerSavingButton;
+
+	const auto button = container->add(object_ptr<Ui::SettingsButton>(
+		container,
+		nullptr,
+		st));
+	Settings::AddButtonIcon(button, st, { &st::menuIconPalette });
+
+	struct State {
+		explicit State(PreviewBackgroundOptions initial)
+		: options(std::move(initial))
+		, mode(options.mode)
+		, group(std::make_shared<Ui::RadiobuttonGroup>(int(options.mode))) {
+		}
+
+		PreviewBackgroundOptions options;
+		rpl::variable<PreviewBackgroundMode> mode;
+		std::shared_ptr<Ui::RadiobuttonGroup> group;
+		std::unique_ptr<SolidColorPalette> palette;
+	};
+	const auto state = button->lifetime().make_state<State>(
+		preview->backgroundOptions());
+
+	const auto wrap = container->add(
+		object_ptr<Ui::SlideWrap<Ui::VerticalLayout>>(
+			container,
+			object_ptr<Ui::VerticalLayout>(container)));
+	const auto inner = wrap->entity();
+	const auto addOption = [&](
+			PreviewBackgroundMode mode,
+			const QString &text) {
+		const auto radio = inner->add(
+			object_ptr<Ui::Radiobutton>(
+				inner,
+				state->group,
+				int(mode),
+				text,
+				st::settingsCheckbox),
+			st.padding);
+		const auto rowButton = AttachRowRipple(inner, radio, st.padding);
+		rowButton->setClickedCallback([=] {
+			state->group->setValue(int(mode));
+		});
+	};
+
+	addOption(
+		PreviewBackgroundMode::Chat,
+		tr::lng_messages_preview_background_chat(tr::now));
+	addOption(
+		PreviewBackgroundMode::Solid,
+		tr::lng_messages_preview_background_solid(tr::now));
+	state->palette = std::make_unique<SolidColorPalette>(
+		inner,
+		std::move(show),
+		state->options.solidColor);
+	state->palette->setShown(
+		state->options.mode == PreviewBackgroundMode::Solid,
+		anim::type::instant);
+	addOption(
+		PreviewBackgroundMode::Transparent,
+		tr::lng_messages_preview_background_transparent(tr::now));
+	wrap->hide(anim::type::instant);
+
+	state->group->setChangedCallback([=](int value) {
+		const auto mode = PreviewBackgroundMode(value);
+		state->options.mode = mode;
+		state->mode = mode;
+		SaveBackgroundMode(mode);
+		state->palette->setShown(
+			mode == PreviewBackgroundMode::Solid,
+			anim::type::normal);
+		preview->setBackgroundOptions(state->options);
+	});
+	state->palette->selected(
+	) | rpl::on_next([=](QColor color) {
+		state->options.solidColor = color;
+		SaveSolidColor(color);
+		preview->setBackgroundOptions(state->options);
+	}, inner->lifetime());
+
+	const auto label = Ui::CreateChild<Ui::FlatLabel>(
+		button,
+		tr::lng_messages_preview_background(),
+		st::rightsButtonNameLabel);
+	label->setAttribute(Qt::WA_TransparentForMouseEvents);
+	const auto valueLabel = Ui::CreateChild<Ui::FlatLabel>(
+		button,
+		state->mode.value() | rpl::map([](PreviewBackgroundMode mode) {
+			return BackgroundModeLabel(mode) | rpl::map(tr::bold);
+		}) | rpl::flatten_latest());
+	valueLabel->setAttribute(Qt::WA_TransparentForMouseEvents);
+	const auto arrow = AttachExpandArrow(button, wrap);
+	LayoutExpandHeader(
+		button,
+		label,
+		valueLabel,
+		arrow,
+		st.padding.left(),
+		st.padding.right(),
+		valueLabel->naturalWidthValue() | rpl::to_empty);
 }
 
 void MessagesPreviewBox(
@@ -1112,9 +1933,40 @@ void MessagesPreviewBox(
 	const auto preview = box->addRow(
 		object_ptr<MessagesPreviewWrap>(box, controller, std::move(config)),
 		style::margins());
+	const auto maxLimit = st::msgMargin.left()
+		+ st::msgPhotoSkip
+		+ st::msgMaxWidth
+		+ st::msgMargin.right();
+	const auto maxWindowWidth = controller->widget()->width()
+		- st::boxPadding.left()
+		- st::boxPadding.right();
+	const auto maxWidth = std::clamp(
+		maxLimit,
+		st::boxWideWidth,
+		std::max(st::boxWideWidth, maxWindowWidth));
+	box->setWidth(preview->measureDesiredWidth(st::boxWideWidth, maxWidth));
 	box->setFocusCallback([=] {
 		preview->setInnerFocus();
 	});
+	if (displayControls) {
+		box->addLeftButton(tr::lng_messages_preview_copy_screenshot(), [=] {
+			auto image = preview->renderScreenshot();
+			const auto show = box->uiShow();
+			if (image.isNull()) {
+				show->showToast(
+					tr::lng_messages_preview_screenshot_too_large(tr::now));
+				return;
+			}
+			CopyImageToClipboard(std::move(image));
+			show->showToast({
+				.text = {
+					tr::lng_messages_preview_screenshot_copied(tr::now),
+				},
+				.iconLottie = u"toast/copy"_q,
+				.iconLottieSize = st::toastLottieIconSize,
+			});
+		});
+	}
 	if (displayControls || bottomNotice) {
 		const auto bottom = box->setPinnedToBottomContent(
 			object_ptr<Ui::VerticalLayout>(box));
@@ -1122,7 +1974,10 @@ void MessagesPreviewBox(
 			QPainter(bottom).fillRect(clip, st::boxBg);
 		}, bottom->lifetime());
 		if (displayControls) {
+			Ui::AddSkip(bottom, st::settingsPrivacySkipTop);
 			SetupDisplayControls(bottom, preview, *displayControls);
+			SetupBackgroundControls(bottom, box->uiShow(), preview);
+			Ui::AddSkip(bottom, st::settingsPrivacySkipTop);
 		}
 		if (bottomNotice) {
 			Ui::AddDividerText(bottom, std::move(bottomNotice));

@@ -424,6 +424,8 @@ void ListWidget::enumerateUserpics(Method method) {
 	// Find and remember the top of an attached messages pack
 	// -1 means we didn't find an attached to next message yet.
 	int lowestAttachedItemTop = -1;
+	const auto disableSticky
+		= _delegate->listDisplayOverrides().disableStickyUserpics;
 
 	auto userpicCallback = [&](not_null<Element*> view, int itemtop, int itembottom) {
 		// Skip all service messages.
@@ -438,7 +440,8 @@ void ListWidget::enumerateUserpics(Method method) {
 		// Call method on a userpic for all messages that have it and for those who are not showing it
 		// because of their attachment to the next message if they are bottom-most visible.
 		if (view->displayFromPhoto()
-			|| (view->hasFromPhoto()
+			|| (!disableSticky
+				&& view->hasFromPhoto()
 				&& view->isAttachedToNext()
 				&& itembottom >= _visibleBottom)) {
 			if (lowestAttachedItemTop < 0) {
@@ -446,9 +449,11 @@ void ListWidget::enumerateUserpics(Method method) {
 			}
 			// Attach userpic to the bottom of the visible area with the same margin as the last message.
 			auto userpicMinBottomSkip = st::historyPaddingBottom + st::msgMargin.bottom();
-			auto userpicBottom = std::min(
-				itembottom - view->marginBottom(),
-				_visibleBottom - userpicMinBottomSkip);
+			auto userpicBottom = disableSticky
+				? (itembottom - view->marginBottom())
+				: std::min(
+					itembottom - view->marginBottom(),
+					_visibleBottom - userpicMinBottomSkip);
 
 			// Do not let the userpic go above the attached messages pack top line.
 			userpicBottom = std::max(
@@ -3811,6 +3816,100 @@ void ListWidget::paintEvent(QPaintEvent *e) {
 	if (_reactionsManager) {
 		_reactionsManager->paint(p, context);
 	}
+}
+
+void ListWidget::paintSnapshot(Painter &p) {
+	if (_resizePending) {
+		updateSize();
+	}
+	if (_items.empty()) {
+		return;
+	}
+	const auto clip = rect();
+	_pathGradient->startFrame(
+		0,
+		width(),
+		std::min(st::msgMaxWidth / 2, width() / 2));
+
+	auto context = _delegate->listPreparePaintContext({
+		.theme = _delegate->listChatTheme(),
+		.clip = clip,
+		.visibleAreaPositionGlobal = mapToGlobal(QPoint(0, 0)),
+		.visibleAreaTop = 0,
+		.visibleAreaWidth = width(),
+		.visibleAreaHeight = height(),
+	});
+	context.paused = true;
+	context.highlightPathCache = &_highlightPathCache;
+
+	const auto &gaps = collapseGaps();
+	auto top = itemTop(_items.front().get());
+	auto nextGapIndex = 0;
+	auto collapseShift = 0;
+	for (; nextGapIndex < int(gaps.size()); ++nextGapIndex) {
+		const auto &gap = gaps[nextGapIndex];
+		if (top < gap.absY) {
+			break;
+		}
+		collapseShift += gap.height;
+	}
+	top += collapseShift;
+
+	context = context.translated(0, -top);
+	p.translate(0, top);
+	for (const auto &view : _items) {
+		while (nextGapIndex < int(gaps.size())) {
+			const auto &gap = gaps[nextGapIndex];
+			if (top - collapseShift < gap.absY) {
+				break;
+			}
+			top += gap.height;
+			collapseShift += gap.height;
+			context.translate(0, -gap.height);
+			p.translate(0, gap.height);
+			++nextGapIndex;
+		}
+		const auto height = view->height();
+		context.outbg = view->hasOutLayout();
+		view->draw(p, context);
+		top += height;
+		context.translate(0, -height);
+		p.translate(0, height);
+	}
+	context.translate(0, top);
+	p.translate(0, -top);
+
+	const auto savedTop = std::exchange(_visibleTop, 0);
+	const auto savedBottom = std::exchange(_visibleBottom, height());
+	const auto guard = gsl::finally([&] {
+		_visibleTop = savedTop;
+		_visibleBottom = savedBottom;
+	});
+	paintUserpics(p, context, clip);
+	paintDates(p, context, clip);
+	paintForumThreadBars(p, context, clip);
+}
+
+int ListWidget::preferredContentWidth() {
+	if (_resizePending) {
+		updateSize();
+	}
+	auto result = 0;
+	const auto margins = st::msgMargin.left() + st::msgMargin.right();
+	for (const auto &view : _items) {
+		if (view->isHidden()) {
+			continue;
+		}
+		if (view->data()->isService()) {
+			accumulate_max(
+				result,
+				view->maxWidth() + st::msgMargin.left() * 2);
+			continue;
+		}
+		const auto geometry = view->innerGeometry();
+		accumulate_max(result, geometry.width() + margins);
+	}
+	return result;
 }
 
 void ListWidget::paintUserpics(

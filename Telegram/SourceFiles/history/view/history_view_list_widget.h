@@ -641,6 +641,8 @@ public:
 	void aboutViewReplaced(const Element *was);
 	void updateSize();
 	void refreshDisplayOverrides();
+	void paintSnapshot(Painter &p);
+	[[nodiscard]] int preferredContentWidth();
 	void overrideChatMode(std::optional<ElementChatMode> mode);
 
 	// Accessibility.
