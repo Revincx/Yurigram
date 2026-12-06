@@ -436,7 +436,7 @@ QSize Gif::countCurrentSize(int newWidth) {
 		minPhotoWidth,
 		thumbMaxWidth);
 	auto newHeight = std::max(scaled.height(), st::minPhotoSize);
-	if (!activeCurrentStreamed()) {
+	if (!activeCurrentStreamed() && !videoPreviewOnly()) {
 		accumulate_max(
 			newWidth,
 			GifMaxStatusWidth(_data)
@@ -544,6 +544,9 @@ void Gif::validateRoundingMask(QSize size) const {
 }
 
 bool Gif::downloadInCorner() const {
+	if (videoPreviewOnly()) {
+		return false;
+	}
 	return _data->isVideoFile()
 		&& (_data->loading() || !autoplayEnabled())
 		&& _realParent->allowsMediaDownloadControls()
@@ -560,7 +563,7 @@ bool Gif::underCursor(bool fullFeatured) const {
 }
 
 bool Gif::autoplayEnabled() const {
-	if (_parent->context() == Context::MediaEditor) {
+	if (_parent->context() == Context::MediaEditor || videoPreviewOnly()) {
 		return false;
 	}
 	return Data::AutoDownload::ShouldAutoPlay(
@@ -616,6 +619,7 @@ void Gif::draw(Painter &p, const PaintContext &context) const {
 	const auto cornerDownload = downloadInCorner();
 	const auto autoplay = autoplayEligible(true);
 	const auto mediaEditor = (_parent->context() == Context::MediaEditor);
+	const auto previewOnly = videoPreviewOnly();
 	const auto activeRoundPlaying = activeRoundStreamed();
 
 	auto paintx = 0, painty = 0, paintw = width(), painth = height();
@@ -692,6 +696,7 @@ void Gif::draw(Painter &p, const PaintContext &context) const {
 
 	if (displayLoading
 		&& !mediaEditor
+		&& !previewOnly
 		&& (!streamedForWaiting
 			|| item->isSending()
 			|| _data->uploading()
@@ -702,8 +707,9 @@ void Gif::draw(Painter &p, const PaintContext &context) const {
 		}
 	}
 	updateStatusText();
-	const auto radial = isRadialAnimation()
-		|| (streamedForWaiting && streamedForWaiting->waitingShown());
+	const auto radial = !previewOnly
+		&& (isRadialAnimation()
+			|| (streamedForWaiting && streamedForWaiting->waitingShown()));
 
 	if (!bubble && !unwrapped && !hostedInstantView) {
 		Assert(rounding.has_value());
@@ -776,7 +782,7 @@ void Gif::draw(Painter &p, const PaintContext &context) const {
 	if (isRound && !mediaEditor) {
 		paintRoundPlaybackProgress(p, context, rthumb, inTTLViewer);
 	}
-	if (!isRound && !mediaEditor) {
+	if (!isRound && !mediaEditor && !previewOnly) {
 		paintTimestampMark(p, rthumb, rounding);
 	}
 
@@ -810,7 +816,8 @@ void Gif::draw(Painter &p, const PaintContext &context) const {
 		&& ttlRoundDownload();
 	const auto paintInCenter = !_sensitiveSpoiler
 		&& !mediaEditor
-		&& (radial
+		&& (previewOnly
+			|| radial
 			|| (!streamingMode
 				&& ((!loaded && !_data->loading()) || !autoplay))
 			|| ttlCovered);
@@ -829,6 +836,8 @@ void Gif::draw(Painter &p, const PaintContext &context) const {
 		p.setPen(Qt::NoPen);
 		if (context.selected()) {
 			p.setBrush(st->msgDateImgBgSelected());
+		} else if (previewOnly) {
+			p.setBrush(st->msgDateImgBg());
 		} else if (isThumbAnimation()) {
 			auto over = _animation->a_thumbOver.value(1.);
 			p.setBrush(anim::brush(st->msgDateImgBg(), st->msgDateImgBgOver(), over));
@@ -846,6 +855,9 @@ void Gif::draw(Painter &p, const PaintContext &context) const {
 
 		p.setOpacity(radialOpacity);
 		const auto icon = [&]() -> const style::icon * {
+			if (previewOnly) {
+				return &sti->historyFileThumbPlay;
+			}
 			switch (currentAction(true)) {
 			case Action::None:
 			case Action::Streaming: return nullptr;
@@ -855,7 +867,7 @@ void Gif::draw(Painter &p, const PaintContext &context) const {
 			}
 			Unexpected("Action in Gif::draw.");
 		}();
-		if (ttlCovered && !radial && !_data->loading()) {
+		if (!previewOnly && ttlCovered && !radial && !_data->loading()) {
 			paintTtlFire(p, inner);
 			paintTtlCountdown(
 				p,
@@ -1773,6 +1785,7 @@ void Gif::drawGrouped(
 	ensureDataMediaCreated();
 	const auto item = _parent->data();
 	const auto mediaEditor = (_parent->context() == Context::MediaEditor);
+	const auto previewOnly = videoPreviewOnly();
 	const auto loaded = dataLoaded();
 	const auto displayLoading = item->isSending()
 		|| item->hasFailed()
@@ -1814,6 +1827,7 @@ void Gif::drawGrouped(
 
 	if (displayLoading
 		&& !mediaEditor
+		&& !previewOnly
 		&& (!streamedForWaiting
 			|| item->isSending()
 			|| _data->uploading()
@@ -1824,8 +1838,9 @@ void Gif::drawGrouped(
 		}
 	}
 	updateStatusText();
-	const auto radial = isRadialAnimation()
-		|| (streamedForWaiting && streamedForWaiting->waitingShown());
+	const auto radial = !previewOnly
+		&& (isRadialAnimation()
+			|| (streamedForWaiting && streamedForWaiting->waitingShown()));
 
 	if (streamed && !fullHiddenBySpoiler) {
 		const auto original = sizeForAspectRatio();
@@ -1891,7 +1906,8 @@ void Gif::drawGrouped(
 
 	const auto paintInCenter = !_sensitiveSpoiler
 		&& !mediaEditor
-		&& (radial
+		&& (previewOnly
+			|| radial
 			|| (!streamingMode
 				&& ((!loaded && !_data->loading()) || !autoplay)));
 	if (paintInCenter) {
@@ -1913,6 +1929,8 @@ void Gif::drawGrouped(
 		p.setPen(Qt::NoPen);
 		if (context.selected()) {
 			p.setBrush(st->msgDateImgBgSelected());
+		} else if (previewOnly) {
+			p.setBrush(st->msgDateImgBg());
 		} else if (isThumbAnimation()) {
 			auto over = _animation->a_thumbOver.value(1.);
 			p.setBrush(anim::brush(st->msgDateImgBg(), st->msgDateImgBgOver(), over));
@@ -1930,6 +1948,9 @@ void Gif::drawGrouped(
 
 		p.setOpacity(radialOpacity);
 		const auto icon = [&]() -> const style::icon * {
+			if (previewOnly) {
+				return &sti->historyFileThumbPlay;
+			}
 			if (_data->waitingForAlbum()) {
 				return &sti->historyFileThumbWaiting;
 			}
@@ -2033,6 +2054,9 @@ Gif::Action Gif::currentAction(bool fullFeatured) const {
 }
 
 ClickHandlerPtr Gif::currentVideoLink(bool fullFeatured) const {
+	if (videoPreviewOnly()) {
+		return nullptr;
+	}
 	switch (currentAction(fullFeatured)) {
 	case Action::None: return nullptr;
 	case Action::Open:
@@ -2493,6 +2517,9 @@ Gif::Streamed *Gif::activeOwnStreamed() const {
 }
 
 void Gif::playAnimation(bool autoplay) {
+	if (videoPreviewOnly()) {
+		return;
+	}
 	ensureDataMediaCreated();
 	if (_data->isVideoMessage() && !autoplay) {
 		return;
@@ -2724,8 +2751,16 @@ bool Gif::needInfoDisplay() const {
 }
 
 bool Gif::needCornerStatusDisplay() const {
+	if (videoPreviewOnly()) {
+		return false;
+	}
 	return _data->isVideoFile()
 		|| needInfoDisplay();
+}
+
+bool Gif::videoPreviewOnly() const {
+	return _data->isVideoFile()
+		&& _parent->delegate()->elementDisplayOverrides().videoPreviewOnly;
 }
 
 void Gif::ensureTranscribeButton() const {

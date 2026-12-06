@@ -263,6 +263,11 @@ public:
 	virtual bool listShowForumThreadBars() const { return false; }
 	virtual AboutView *listAboutView() { return nullptr; }
 	virtual bool listInvertedOrder() { return false; }
+	[[nodiscard]] virtual auto listDisplayOverrides() const
+	-> const ElementDisplayOverrides & {
+		static const auto kEmpty = ElementDisplayOverrides();
+		return kEmpty;
+	}
 };
 
 class WindowListDelegate : public ListDelegate {
@@ -625,6 +630,7 @@ public:
 	GramReadLine *elementGramReadLine() override;
 	Api::ReadMetricTag elementReadMetricTag(
 		not_null<HistoryItem*> item) override;
+	const ElementDisplayOverrides &elementDisplayOverrides() const override;
 
 	void collapseGapsUpdated();
 	[[nodiscard]] auto collapseGaps() const
@@ -634,6 +640,7 @@ public:
 	void setAboutView(AboutView *view);
 	void aboutViewReplaced(const Element *was);
 	void updateSize();
+	void refreshDisplayOverrides();
 	void overrideChatMode(std::optional<ElementChatMode> mode);
 
 	// Accessibility.
@@ -864,6 +871,7 @@ private:
 
 	void toggleScrollDateShown();
 	void repaintScrollDateCallback();
+	[[nodiscard]] bool hidesDates() const;
 	bool displayScrollDate() const;
 	void scrollDateHide();
 	void scrollDateCheck();

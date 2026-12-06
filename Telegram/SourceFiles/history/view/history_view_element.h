@@ -111,6 +111,24 @@ enum class ElementChatMode : char {
 	Narrow, // monoforum with left tabs
 };
 
+struct ElementDisplayOverrides {
+	std::optional<bool> showFromName;
+	bool forceShowFromPhoto = false;
+	bool hideDate = false;
+	bool hideBottomInfo = false;
+	bool hideReply = false;
+	bool hideReactions = false;
+	bool hideRightBadge = false;
+	bool hideCommentsButton = false;
+	bool hideRightAction = false;
+	bool forceIncomingLayout = false;
+	bool videoPreviewOnly = false;
+
+	friend inline bool operator==(
+		const ElementDisplayOverrides &,
+		const ElementDisplayOverrides &) = default;
+};
+
 class Element;
 class ElementDelegate {
 public:
@@ -178,6 +196,11 @@ public:
 	virtual GramReadLine *elementGramReadLine() = 0;
 	virtual Api::ReadMetricTag elementReadMetricTag(
 		not_null<HistoryItem*> item);
+	[[nodiscard]] virtual auto elementDisplayOverrides() const
+	-> const ElementDisplayOverrides & {
+		static const auto kEmpty = ElementDisplayOverrides();
+		return kEmpty;
+	}
 
 	virtual ~ElementDelegate() {
 	}
@@ -512,6 +535,7 @@ public:
 	void addVerticalMargins(int top, int bottom);
 
 	void setPendingResize();
+	void refreshDisplayOverrides();
 	[[nodiscard]] bool pendingResize() const;
 	[[nodiscard]] bool isUnderCursor() const;
 

@@ -9925,3 +9925,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_link_preview_rule_edit" = "Edit Rule";
 "lng_link_preview_rule_pattern" = "URL Regex";
 "lng_link_preview_rule_domain" = "Domain";
+
+"lng_messages_preview_elements_visibility" = "Elements visibility";
+"lng_messages_preview_element_sender_name" = "Sender name";
+"lng_messages_preview_element_member_tag" = "Member tag";
+"lng_messages_preview_element_timestamp" = "Timestamp";
+"lng_messages_preview_element_reply" = "Reply";
+"lng_messages_preview_element_reactions" = "Reactions";

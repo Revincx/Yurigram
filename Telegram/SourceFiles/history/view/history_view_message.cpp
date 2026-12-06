@@ -1115,7 +1115,9 @@ void Message::refreshRightBadge() {
 	if (const auto badge = Get<RightBadge>(); badge && badge->overridden) {
 		return;
 	}
-	if (hasOutLayout() || context() == Context::WelcomeMessages) {
+	if (hasOutLayout()
+		|| context() == Context::WelcomeMessages
+		|| delegate()->elementDisplayOverrides().hideRightBadge) {
 		if (Has<RightBadge>()) {
 			RemoveComponents(RightBadge::Bit());
 		}
@@ -1412,7 +1414,9 @@ QSize Message::performCountOptimalSize() {
 	const auto &summary = item->summaryEntry();
 	const auto showSummaryReply = !summary.result.empty() && summary.shown;
 
-	if (replyData && !_hideReply && !replyData->hiddenByUser()) {
+	const auto hideReply = _hideReply
+		|| delegate()->elementDisplayOverrides().hideReply;
+	if (replyData && !hideReply && !replyData->hiddenByUser()) {
 		AddComponents(Reply::Bit());
 	} else {
 		RemoveComponents(Reply::Bit());
@@ -3942,6 +3946,18 @@ bool Message::hasFromPhoto() const {
 	if (isHidden()) {
 		return false;
 	}
+	if (delegate()->elementDisplayOverrides().forceShowFromPhoto) {
+		const auto item = data();
+		if (item->isSponsored()
+			|| item->isEmpty()
+			|| item->isFakeAboutView()
+			|| isCommentsRootView()) {
+			return false;
+		}
+		return !hasRightLayout()
+			&& ((displayFrom() != nullptr)
+				|| (item->displayHiddenSenderInfo() != nullptr));
+	}
 	switch (context()) {
 	case Context::AdminLog:
 		return true;
@@ -5860,6 +5876,22 @@ bool Message::allowTextSelectionByHandler(
 }
 
 bool Message::hasFromName() const {
+	if (const auto show = delegate()->elementDisplayOverrides().showFromName) {
+		if (!*show) {
+			return false;
+		}
+		const auto item = data();
+		if (item->isSponsored() || item->isEmpty()) {
+			return false;
+		}
+		if (const auto media = this->media()) {
+			if (media->hideFromName()) {
+				return false;
+			}
+		}
+		return (displayFrom() != nullptr)
+			|| (item->displayHiddenSenderInfo() != nullptr);
+	}
 	switch (context()) {
 	case Context::AdminLog:
 	case Context::WelcomeMessages:
@@ -5919,7 +5951,8 @@ bool Message::displayForwardedFrom() const {
 }
 
 bool Message::hasOutLayout() const {
-	if (context() == Context::WelcomeMessages) {
+	if (context() == Context::WelcomeMessages
+		|| delegate()->elementDisplayOverrides().forceIncomingLayout) {
 		return false;
 	}
 	const auto item = data();
@@ -6003,30 +6036,32 @@ int Message::minWidthForMedia() const {
 	if (drawBubble()) {
 		accumulate_max(result, bottomInfoBubbleWidth());
 	}
-	const auto views = data()->Get<HistoryMessageViews>();
-	if (data()->repliesAreComments() && !views->replies.text.isEmpty()) {
-		const auto limit = HistoryMessageViews::kMaxRecentRepliers;
-		const auto single = st::historyCommentsUserpics.size;
-		const auto shift = st::historyCommentsUserpics.shift;
-		const auto added = single
-			+ (limit - 1) * (single - shift)
-			+ st::historyCommentsSkipLeft
-			+ st::historyCommentsSkipRight
-			+ st::historyCommentsSkipText
-			+ st::historyCommentsOpenOutSelected.width()
-			+ st::historyCommentsSkipRight
-			+ st::mediaUnreadSkip
-			+ st::mediaUnreadSize;
-		accumulate_max(result, added + views->replies.textWidth);
-	} else if (data()->externalReply()) {
-		const auto added = st::historyCommentsIn.width()
-			+ st::historyCommentsSkipLeft
-			+ st::historyCommentsSkipRight
-			+ st::historyCommentsSkipText
-			+ st::historyCommentsOpenOutSelected.width()
-			+ st::historyCommentsSkipRight;
-		accumulate_max(result, added + st::semiboldFont->width(
-			tr::lng_replies_view_original(tr::now)));
+	if (hasCommentsButton()) {
+		const auto views = data()->Get<HistoryMessageViews>();
+		if (data()->repliesAreComments() && !views->replies.text.isEmpty()) {
+			const auto limit = HistoryMessageViews::kMaxRecentRepliers;
+			const auto single = st::historyCommentsUserpics.size;
+			const auto shift = st::historyCommentsUserpics.shift;
+			const auto added = single
+				+ (limit - 1) * (single - shift)
+				+ st::historyCommentsSkipLeft
+				+ st::historyCommentsSkipRight
+				+ st::historyCommentsSkipText
+				+ st::historyCommentsOpenOutSelected.width()
+				+ st::historyCommentsSkipRight
+				+ st::mediaUnreadSkip
+				+ st::mediaUnreadSize;
+			accumulate_max(result, added + views->replies.textWidth);
+		} else if (data()->externalReply()) {
+			const auto added = st::historyCommentsIn.width()
+				+ st::historyCommentsSkipLeft
+				+ st::historyCommentsSkipRight
+				+ st::historyCommentsSkipText
+				+ st::historyCommentsOpenOutSelected.width()
+				+ st::historyCommentsSkipRight;
+			accumulate_max(result, added + st::semiboldFont->width(
+				tr::lng_replies_view_original(tr::now)));
+		}
 	}
 	if (const auto keyboard = inlineReplyKeyboard()) {
 		accumulate_max(result, keyboard->naturalWidth());
@@ -6065,12 +6100,14 @@ bool Message::displayFastReply() const {
 bool Message::displayRightActionComments() const {
 	return !isPinnedContext()
 		&& (context() != Context::SavedSublist)
+		&& !delegate()->elementDisplayOverrides().hideCommentsButton
 		&& data()->repliesAreComments()
 		&& ((media() && media()->isDisplayed() && !hasBubble()) || EnhancedSettings::Get(EnhancedSettings::Option::MoreRightActionComments));
 }
 
 std::optional<QSize> Message::rightActionSize() const {
-	if (context() == Context::MediaEditor) {
+	if (context() == Context::MediaEditor
+		|| delegate()->elementDisplayOverrides().hideRightAction) {
 		return std::nullopt;
 	} else if (displayRightActionComments()) {
 		const auto views = data()->Get<HistoryMessageViews>();
@@ -6491,8 +6528,7 @@ auto Message::countRichPageBubbleEdges() const
 		|| Has<FakeBotAboutTop>()
 		|| (mediaDisplayed && _invertMedia);
 	const auto somethingBelow = (_reactions && embedReactionsInBubble())
-		|| item->repliesAreComments()
-		|| item->externalReply()
+		|| hasCommentsButton()
 		|| (_viewButton != nullptr)
 		|| factcheckBlock()
 		|| logEntryOriginal()

@@ -9,6 +9,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "chat_helpers/compose/compose_show.h"
 #include "core/application.h"
+#include "data/data_channel.h"
+#include "data/data_chat.h"
 #include "data/data_forum_topic.h"
 #include "data/data_groups.h"
 #include "data/data_media_types.h"
@@ -26,9 +28,15 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history_item_components.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
+#include "settings/settings_common.h"
 #include "ui/chat/chat_style.h"
 #include "ui/chat/chat_theme.h"
+#include "ui/effects/animations.h"
 #include "ui/layers/generic_box.h"
+#include "ui/widgets/buttons.h"
+#include "ui/widgets/checkbox.h"
+#include "ui/widgets/labels.h"
+#include "ui/wrap/slide_wrap.h"
 #include "ui/painter.h"
 #include "ui/ui_utility.h"
 #include "ui/vertical_list.h"
@@ -37,10 +45,30 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "window/window_session_controller.h"
 
 #include "styles/style_chat.h"
+#include "styles/style_edit_peer_members.h"
+#include "styles/style_info.h"
 #include "styles/style_layers.h"
+#include "styles/style_menu_icons.h"
+#include "styles/style_settings.h"
+#include "styles/style_widgets.h"
 
 namespace HistoryView::Controls {
 namespace {
+
+struct PreviewDisplayOptions {
+	bool showSenderName = true;
+	bool showMemberTag = true;
+	bool showTimestamp = true;
+	bool showReply = true;
+	bool showReactions = true;
+};
+
+struct AvailableDisplayControls {
+	bool senderName = false;
+	bool memberTag = false;
+	bool reply = false;
+	bool reactions = false;
+};
 
 struct MessagesPreviewConfig {
 	MessageIdsList ids;
@@ -50,11 +78,111 @@ struct MessagesPreviewConfig {
 	MsgId topicRootId = 0;
 	PeerId monoforumPeerId = 0;
 	Context context = Context::ChatPreview;
+	std::optional<AvailableDisplayControls> displayControls;
 	bool usePeerTheme = false;
 	bool applyCopyRestrictions = true;
 	bool scrollToBottom = false;
 	Fn<void(not_null<HistoryItem*>)> onItemViewRefresh;
 };
+
+[[nodiscard]] ElementDisplayOverrides MakeDisplayOverrides(
+		const PreviewDisplayOptions &options) {
+	return {
+		.showFromName = options.showSenderName,
+		.forceShowFromPhoto = true,
+		.hideDate = true,
+		.hideBottomInfo = !options.showTimestamp,
+		.hideReply = !options.showReply,
+		.hideReactions = !options.showReactions,
+		.hideRightBadge = !options.showMemberTag,
+		.hideCommentsButton = true,
+		.hideRightAction = true,
+		.forceIncomingLayout = true,
+		.videoPreviewOnly = true,
+	};
+}
+
+[[nodiscard]] bool ItemHasRightBadge(
+		not_null<HistoryItem*> item,
+		PeerId topicCreatorId) {
+	if (item->boostsApplied() > 0 || item->isDiscussionPost()) {
+		return true;
+	}
+	if (item->author()->isMegagroup()) {
+		if (const auto msgsigned = item->Get<HistoryMessageSigned>()) {
+			if (!msgsigned->viaBusinessBot && !msgsigned->author.isEmpty()) {
+				return true;
+			}
+		}
+	}
+	const auto peer = item->history()->peer;
+	const auto user = item->author()->asUser();
+	if (const auto channel = peer->asMegagroup()) {
+		if (user) {
+			if (const auto info = channel->mgInfo.get()) {
+				const auto userId = peerToUser(user->id);
+				if (info->creator == user
+					|| info->admins.contains(userId)) {
+					return true;
+				}
+			}
+			if (!item->fromRank().isEmpty()) {
+				return true;
+			}
+		}
+	} else if (const auto chat = peer->asChat()) {
+		if (user) {
+			const auto j = chat->memberRanks.find(peerToUser(user->id));
+			if (j != chat->memberRanks.end() && !j->second.isEmpty()) {
+				return true;
+			}
+		}
+	}
+	return topicCreatorId && (item->from()->id == topicCreatorId);
+}
+
+[[nodiscard]] AvailableDisplayControls CollectAvailableControls(
+		not_null<Data::Session*> owner,
+		const MessageIdsList &ids,
+		PeerId topicCreatorId,
+		MsgId topicRootId) {
+	auto result = AvailableDisplayControls();
+	auto hasItems = false;
+	auto allPrivate = true;
+	for (const auto &id : ids) {
+		const auto item = owner->message(id);
+		if (!item || item->isEmpty()) {
+			continue;
+		}
+		hasItems = true;
+		if (!item->history()->peer->isUser()) {
+			allPrivate = false;
+		}
+		if (!result.memberTag && ItemHasRightBadge(item, topicCreatorId)) {
+			result.memberTag = true;
+		}
+		if (!result.reply) {
+			if (const auto reply = item->Get<HistoryMessageReply>()) {
+				const auto hiddenByTopic = topicRootId
+					&& !reply->fields().manualQuote
+					&& (reply->messageId() == topicRootId);
+				const auto hiddenBySpecial
+					= (item->Get<HistoryMessageSuggestion>() != nullptr)
+						|| (item->media() && item->media()->giveawayResults());
+				if (!reply->hiddenByUser()
+					&& !hiddenByTopic
+					&& !hiddenBySpecial) {
+					result.reply = true;
+				}
+			}
+		}
+		if (!result.reactions && !item->reactions().empty()) {
+			result.reactions = true;
+		}
+	}
+	result.senderName = hasItems && allPrivate;
+	return result;
+}
 
 [[nodiscard]] MessageIdsList NormalizePreviewIds(
 		not_null<Data::Session*> owner,
@@ -97,6 +225,7 @@ public:
 	~MessagesPreviewWrap();
 
 	void setInnerFocus();
+	void setDisplayOptions(const PreviewDisplayOptions &options);
 
 private:
 	void visibleTopBottomUpdated(int top, int bottom) override;
@@ -176,6 +305,7 @@ private:
 	void listWindowSetInnerFocus() override;
 	bool listAllowsDragForward() override;
 	bool listThanosEffectEnabled() const override;
+	const ElementDisplayOverrides &listDisplayOverrides() const override;
 
 	void rebuildOrder(const MessageIdsList &ids);
 
@@ -190,8 +320,10 @@ private:
 	const bool _scrollToBottom = false;
 	const Fn<void(not_null<HistoryItem*>)> _onItemViewRefresh;
 
-	std::shared_ptr<Ui::ChatTheme> _theme;
+	std::unique_ptr<Ui::ChatTheme> _theme;
+	rpl::lifetime _themeLifetime;
 	const std::unique_ptr<Ui::ChatStyle> _style;
+	ElementDisplayOverrides _displayOverrides;
 	rpl::variable<MessageIdsList> _ids;
 	base::flat_map<FullMsgId, int> _order;
 	base::flat_set<not_null<HistoryItem*>> _ownedItems;
@@ -219,27 +351,45 @@ MessagesPreviewWrap::MessagesPreviewWrap(
 , _scrollToBottom(config.scrollToBottom)
 , _onItemViewRefresh(std::move(config.onItemViewRefresh))
 , _style(std::make_unique<Ui::ChatStyle>(_session->colorIndicesValue()))
+, _displayOverrides(config.displayControls
+	? MakeDisplayOverrides(PreviewDisplayOptions())
+	: ElementDisplayOverrides())
 , _ids(std::move(config.ids))
 , _ownedItems(begin(config.ownedItems), end(config.ownedItems)) {
 	rebuildOrder(_ids.current());
 
+	const auto repaint = [=] {
+		update();
+		if (_list) {
+			_list->update();
+		}
+		_box->update();
+	};
+	const auto applyTheme = [=](Ui::ChatTheme *source) {
+		_themeLifetime.destroy();
+		if (!source || source == controller->defaultChatTheme().get()) {
+			_theme = Window::Theme::DefaultChatThemeOn(_themeLifetime);
+			_style->apply(_theme.get());
+		} else {
+			_theme = std::make_unique<Ui::ChatTheme>();
+			auto background = source->background();
+			_theme->setBackground(std::move(background));
+			_style->apply(source);
+		}
+		_theme->repaintBackgroundRequests(
+		) | rpl::on_next(repaint, _themeLifetime);
+		repaint();
+	};
 	if (config.usePeerTheme && _sourceHistory) {
 		Window::ChatThemeValueFromPeer(
 			controller,
 			_sourceHistory->peer
 		) | rpl::on_next([=](std::shared_ptr<Ui::ChatTheme> &&theme) {
-			_theme = std::move(theme);
-			_style->apply(_theme.get());
-			update();
-			if (_list) {
-				_list->update();
-			}
-			_box->update();
+			applyTheme(theme.get());
 		}, lifetime());
 	}
 	if (!_theme) {
-		_theme = Window::Theme::DefaultChatThemeOn(lifetime());
-		_style->apply(_theme.get());
+		applyTheme(nullptr);
 	}
 
 	_list = base::make_unique_q<ListWidget>(
@@ -343,6 +493,18 @@ MessagesPreviewWrap::~MessagesPreviewWrap() {
 void MessagesPreviewWrap::setInnerFocus() {
 	if (_list) {
 		_list->setFocus();
+	}
+}
+
+void MessagesPreviewWrap::setDisplayOptions(
+		const PreviewDisplayOptions &options) {
+	const auto next = MakeDisplayOverrides(options);
+	if (_displayOverrides == next) {
+		return;
+	}
+	_displayOverrides = next;
+	if (_list && _viewerInited) {
+		_list->refreshDisplayOverrides();
 	}
 }
 
@@ -662,6 +824,270 @@ bool MessagesPreviewWrap::listThanosEffectEnabled() const {
 	return false;
 }
 
+auto MessagesPreviewWrap::listDisplayOverrides() const
+-> const ElementDisplayOverrides & {
+	return _displayOverrides;
+}
+
+void SetupDisplayControls(
+		not_null<Ui::VerticalLayout*> container,
+		not_null<MessagesPreviewWrap*> preview,
+		const AvailableDisplayControls &available) {
+	const auto &st = st::powerSavingButton;
+	Ui::AddSkip(container, st::settingsPrivacySkipTop);
+
+	const auto button = container->add(object_ptr<Ui::SettingsButton>(
+		container,
+		nullptr,
+		st));
+	Settings::AddButtonIcon(button, st, { &st::menuIconShowInChat });
+
+	const auto toggleButton = Ui::CreateChild<Ui::SettingsButton>(
+		container.get(),
+		nullptr,
+		st);
+
+	struct State {
+		State(const style::Toggle &st, Fn<void()> update)
+		: masterCheck(st, false, std::move(update)) {
+		}
+
+		PreviewDisplayOptions options;
+		Ui::ToggleView masterCheck;
+		Ui::Animations::Simple arrowAnimation;
+		rpl::event_stream<> anyChanges;
+		std::vector<not_null<Ui::AbstractCheckView*>> innerChecks;
+		bool batchUpdating = false;
+	};
+	const auto state = button->lifetime().make_state<State>(
+		st.toggle,
+		[=] { toggleButton->update(); });
+
+	const auto wrap = container->add(
+		object_ptr<Ui::SlideWrap<Ui::VerticalLayout>>(
+			container,
+			object_ptr<Ui::VerticalLayout>(container)));
+	const auto inner = wrap->entity();
+	const auto addOption = [&](
+			rpl::producer<TextWithEntities> label,
+			bool PreviewDisplayOptions::*member) {
+		auto check = std::make_unique<Ui::RoundCheckView>(
+			st::defaultCheck,
+			state->options.*member);
+		const auto checkbox = inner->add(
+			object_ptr<Ui::Checkbox>(
+				inner,
+				std::move(label),
+				st::settingsCheckbox,
+				std::move(check)),
+			st.padding);
+		const auto rowButton = Ui::CreateChild<Ui::RippleButton>(
+			inner,
+			st::defaultRippleAnimation);
+		rowButton->stackUnder(checkbox);
+		rpl::combine(
+			inner->widthValue(),
+			checkbox->geometryValue()
+		) | rpl::on_next([=, pad = st.padding](int w, const QRect &r) {
+			rowButton->setGeometry(
+				0,
+				r.y() - pad.top(),
+				w,
+				r.height() + pad.top() + pad.bottom());
+		}, rowButton->lifetime());
+		checkbox->setAttribute(Qt::WA_TransparentForMouseEvents);
+		const auto checkView = checkbox->checkView();
+		rowButton->setClickedCallback([=] {
+			checkView->setChecked(
+				!checkView->checked(),
+				anim::type::normal);
+		});
+		checkView->checkedChanges(
+		) | rpl::on_next([=](bool value) {
+			state->options.*member = value;
+			state->anyChanges.fire({});
+			if (!state->batchUpdating) {
+				preview->setDisplayOptions(state->options);
+			}
+		}, inner->lifetime());
+		state->innerChecks.push_back(checkView);
+	};
+
+	if (available.senderName) {
+		addOption(
+			tr::lng_messages_preview_element_sender_name(tr::marked),
+			&PreviewDisplayOptions::showSenderName);
+	}
+	if (available.memberTag) {
+		addOption(
+			tr::lng_messages_preview_element_member_tag(tr::marked),
+			&PreviewDisplayOptions::showMemberTag);
+	}
+	addOption(
+		tr::lng_messages_preview_element_timestamp(tr::marked),
+		&PreviewDisplayOptions::showTimestamp);
+	if (available.reply) {
+		addOption(
+			tr::lng_messages_preview_element_reply(tr::marked),
+			&PreviewDisplayOptions::showReply);
+	}
+	if (available.reactions) {
+		addOption(
+			tr::lng_messages_preview_element_reactions(tr::marked),
+			&PreviewDisplayOptions::showReactions);
+	}
+	wrap->hide(anim::type::instant);
+
+	const auto countChecked = [=] {
+		return int(ranges::count_if(
+			state->innerChecks,
+			[](const auto &v) { return v->checked(); }));
+	};
+	const auto separator = Ui::CreateChild<Ui::RpWidget>(container.get());
+	separator->paintRequest(
+	) | rpl::on_next([=, bg = st.textBgOver] {
+		auto p = QPainter(separator);
+		p.fillRect(separator->rect(), bg);
+	}, separator->lifetime());
+	const auto separatorHeight = 2 * st.toggle.border + st.toggle.diameter;
+	button->geometryValue(
+	) | rpl::on_next([=](const QRect &r) {
+		const auto w = st::rightsButtonToggleWidth;
+		toggleButton->setGeometry(
+			r.x() + r.width() - w,
+			r.y(),
+			w,
+			r.height());
+		separator->setGeometry(
+			toggleButton->x() - st::lineWidth,
+			r.y() + (r.height() - separatorHeight) / 2,
+			st::lineWidth,
+			separatorHeight);
+	}, toggleButton->lifetime());
+
+	const auto checkWidget = Ui::CreateChild<Ui::RpWidget>(toggleButton);
+	checkWidget->resize(state->masterCheck.getSize());
+	checkWidget->paintRequest(
+	) | rpl::on_next([=] {
+		auto p = QPainter(checkWidget);
+		state->masterCheck.paint(p, 0, 0, checkWidget->width());
+	}, checkWidget->lifetime());
+	toggleButton->sizeValue(
+	) | rpl::on_next([=, toggleSkip = st.toggleSkip](const QSize &s) {
+		checkWidget->moveToRight(
+			toggleSkip,
+			(s.height() - checkWidget->height()) / 2);
+	}, toggleButton->lifetime());
+
+	state->anyChanges.events_starting_with(
+		rpl::empty_value()
+	) | rpl::map(countChecked) | rpl::on_next([=](int count) {
+		state->masterCheck.setChecked(count > 0, anim::type::normal);
+	}, toggleButton->lifetime());
+	state->masterCheck.finishAnimating();
+
+	const auto totalChecks = int(state->innerChecks.size());
+	const auto label = Ui::CreateChild<Ui::FlatLabel>(
+		button,
+		tr::lng_messages_preview_elements_visibility(),
+		st::rightsButtonNameLabel);
+	label->setAttribute(Qt::WA_TransparentForMouseEvents);
+	const auto counter = Ui::CreateChild<Ui::FlatLabel>(
+		button,
+		state->anyChanges.events_starting_with(
+			rpl::empty_value()
+		) | rpl::map(countChecked) | rpl::map([=](int checked) {
+			return tr::bold(
+				QString::number(checked)
+					+ '/'
+					+ QString::number(totalChecks));
+		}));
+	counter->setAttribute(Qt::WA_TransparentForMouseEvents);
+
+	const auto arrow = Ui::CreateChild<Ui::RpWidget>(button);
+	const auto &arrowIcon = st::permissionsExpandIcon;
+	arrow->resize(arrowIcon.size());
+	arrow->paintRequest(
+	) | rpl::on_next([=, &arrowIcon] {
+		auto p = QPainter(arrow);
+		const auto center = QPointF(
+			arrowIcon.width() / 2.,
+			arrowIcon.height() / 2.);
+		const auto progress = state->arrowAnimation.value(
+			wrap->toggled() ? 1. : 0.);
+		auto hq = std::optional<PainterHighQualityEnabler>();
+		if (progress > 0.) {
+			hq.emplace(p);
+			p.translate(center);
+			p.rotate(progress * 180.);
+			p.translate(-center);
+		}
+		arrowIcon.paint(p, 0, 0, arrow->width());
+	}, arrow->lifetime());
+
+	const auto reposition = [=, &st] {
+		const auto s = button->size();
+		const auto labelLeft = st.padding.left();
+		const auto labelRight = s.width() - st::rightsButtonToggleWidth;
+		const auto arrowSkip = st::rightsButtonArrowSkip;
+		const auto counterSkip = 2 * counter->st().style.font->bold()->spacew;
+		const auto availableWidth = labelRight
+			- labelLeft
+			- arrow->width()
+			- arrowSkip;
+		counter->resizeToNaturalWidth(availableWidth);
+		label->resizeToWidth(std::max(
+			std::min(
+				label->textMaxWidth(),
+				availableWidth - counterSkip - counter->width()),
+			0));
+		label->moveToLeft(
+			labelLeft,
+			(s.height() - label->height()) / 2);
+		const auto counterLeft = labelLeft + label->width() + counterSkip;
+		counter->moveToLeft(
+			counterLeft,
+			(s.height() - counter->height()) / 2);
+		arrow->moveToLeft(
+			std::min(
+				counterLeft + counter->width() + arrowSkip,
+				labelRight - arrow->width()),
+			(s.height() - arrow->height()) / 2);
+	};
+	rpl::merge(
+		button->sizeValue() | rpl::to_empty,
+		label->naturalWidthValue() | rpl::to_empty,
+		state->anyChanges.events_starting_with(rpl::empty_value())
+	) | rpl::on_next(reposition, button->lifetime());
+
+	wrap->toggledValue(
+	) | rpl::skip(1) | rpl::on_next([=](bool toggled) {
+		state->arrowAnimation.start(
+			[=] { arrow->update(); },
+			toggled ? 0. : 1.,
+			toggled ? 1. : 0.,
+			st::slideWrapDuration);
+	}, button->lifetime());
+
+	button->clicks(
+	) | rpl::on_next([=] {
+		wrap->toggle(!wrap->toggled(), anim::type::normal);
+	}, button->lifetime());
+
+	toggleButton->clicks(
+	) | rpl::on_next([=] {
+		const auto next = !state->masterCheck.checked();
+		state->batchUpdating = true;
+		for (const auto &innerCheck : state->innerChecks) {
+			innerCheck->setChecked(next, anim::type::normal);
+		}
+		state->batchUpdating = false;
+		preview->setDisplayOptions(state->options);
+	}, button->lifetime());
+
+	Ui::AddSkip(container, st::settingsPrivacySkipTop);
+}
+
 void MessagesPreviewBox(
 		not_null<Ui::GenericBox*> box,
 		not_null<Window::SessionController*> controller,
@@ -682,16 +1108,25 @@ void MessagesPreviewBox(
 		}
 		return;
 	}
+	const auto displayControls = config.displayControls;
 	const auto preview = box->addRow(
 		object_ptr<MessagesPreviewWrap>(box, controller, std::move(config)),
 		style::margins());
 	box->setFocusCallback([=] {
 		preview->setInnerFocus();
 	});
-	if (bottomNotice) {
+	if (displayControls || bottomNotice) {
 		const auto bottom = box->setPinnedToBottomContent(
 			object_ptr<Ui::VerticalLayout>(box));
-		Ui::AddDividerText(bottom, std::move(bottomNotice));
+		bottom->paintRequest() | rpl::on_next([=](QRect clip) {
+			QPainter(bottom).fillRect(clip, st::boxBg);
+		}, bottom->lifetime());
+		if (displayControls) {
+			SetupDisplayControls(bottom, preview, *displayControls);
+		}
+		if (bottomNotice) {
+			Ui::AddDividerText(bottom, std::move(bottomNotice));
+		}
 	}
 }
 
@@ -818,15 +1253,23 @@ void ShowMessagesPreview(MessagesPreviewArgs &&args) {
 		}
 	}
 	const auto topic = args.thread ? args.thread->asTopic() : nullptr;
+	const auto topicCreatorId = topic ? topic->creatorId() : PeerId();
+	const auto topicRootId = args.thread ? args.thread->topicRootId() : MsgId();
+	const auto availableControls = CollectAvailableControls(
+		owner,
+		normalized,
+		topicCreatorId,
+		topicRootId);
 	auto config = MessagesPreviewConfig{
 		.ids = std::move(normalized),
 		.sourceHistory = sourceHistory,
-		.topicCreatorId = topic ? topic->creatorId() : PeerId(),
-		.topicRootId = args.thread ? args.thread->topicRootId() : MsgId(),
+		.topicCreatorId = topicCreatorId,
+		.topicRootId = topicRootId,
 		.monoforumPeerId = args.thread
 			? args.thread->monoforumPeerId()
 			: PeerId(),
 		.context = Context::ChatPreview,
+		.displayControls = availableControls,
 		.usePeerTheme = (sourceHistory != nullptr),
 		.applyCopyRestrictions = true,
 		.scrollToBottom = args.scrollToBottom,

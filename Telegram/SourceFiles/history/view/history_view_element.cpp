@@ -1607,6 +1607,12 @@ void Element::setPendingResize() {
 	}
 }
 
+void Element::refreshDisplayOverrides() {
+	refreshReactions();
+	invalidateTextSizeCache();
+	setPendingResize();
+}
+
 bool Element::pendingResize() const {
 	return _flags & Flag::NeedsResize;
 }
@@ -1632,7 +1638,8 @@ bool Element::isTopicRootReply() const {
 }
 
 bool Element::hidesBottomInfo() const {
-	return data()->isWelcomeTemplate()
+	return _delegate->elementDisplayOverrides().hideBottomInfo
+		|| data()->isWelcomeTemplate()
 		|| (data()->isFakeHistoryItem()
 			&& (context() == Context::MediaEditor
 				|| (context() == Context::Replies && !data()->date())));
@@ -1646,6 +1653,7 @@ ReplyKeyboard *Element::inlineReplyKeyboard() const {
 
 bool Element::hasCommentsButton() const {
 	return (_context != Context::MediaEditor)
+		&& !_delegate->elementDisplayOverrides().hideCommentsButton
 		&& (_data->repliesAreComments() || _data->externalReply());
 }
 
@@ -3047,7 +3055,8 @@ void Element::refreshReactions() {
 	using namespace Reactions;
 	auto reactionsData = InlineListDataFromMessage(this);
 	if (reactionsData.reactions.empty()
-		|| context() == Context::MediaEditor) {
+		|| context() == Context::MediaEditor
+		|| _delegate->elementDisplayOverrides().hideReactions) {
 		setReactions(nullptr);
 		return;
 	}

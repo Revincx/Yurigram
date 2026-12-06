@@ -475,6 +475,9 @@ void ListWidget::enumerateUserpics(Method method) {
 
 template <typename Method>
 void ListWidget::enumerateDates(Method method) {
+	if (hidesDates()) {
+		return;
+	}
 	// Find and remember the bottom of an single-day messages pack
 	// -1 means we didn't find a same-day with previous message yet.
 	auto lowestInOneDayItemBottom = -1;
@@ -3011,6 +3014,15 @@ Api::ReadMetricTag ListWidget::elementReadMetricTag(
 	return _delegate->listReadMetricTag(item);
 }
 
+const ElementDisplayOverrides &ListWidget::elementDisplayOverrides() const {
+	return _delegate->listDisplayOverrides();
+}
+
+bool ListWidget::hidesDates() const {
+	return HidesDates(_context)
+		|| _delegate->listDisplayOverrides().hideDate;
+}
+
 void ListWidget::saveState(not_null<ListMemento*> memento) {
 	memento->setAroundPosition(_aroundPosition);
 	const auto state = countScrollState();
@@ -3040,7 +3052,7 @@ void ListWidget::updateItemsGeometry() {
 				view->refreshForumThreadBar(nullptr, showBars);
 				view->setDisplayDate(false);
 			} else {
-				view->setDisplayDate(!HidesDates(_context));
+				view->setDisplayDate(!hidesDates());
 				view->setAttachToPrevious(false);
 				return i;
 			}
@@ -3054,6 +3066,19 @@ void ListWidget::updateSize() {
 	resizeToWidth(width(), _minHeight);
 	updateVisibleTopItem();
 	_resizePending = false;
+}
+
+void ListWidget::refreshDisplayOverrides() {
+	if (_items.empty()) {
+		update();
+		return;
+	}
+	for (const auto &view : _items) {
+		view->refreshDisplayOverrides();
+	}
+	updateItemsGeometry();
+	mouseActionUpdate(QCursor::pos());
+	update();
 }
 
 void ListWidget::resizeToWidth(int newWidth, int minHeight) {
@@ -4012,7 +4037,7 @@ void ListWidget::paintDates(
 		Painter &p,
 		const Ui::ChatPaintContext &context,
 		QRect clip) {
-	if (HidesDates(_context)) {
+	if (hidesDates()) {
 		return;
 	}
 
@@ -6467,7 +6492,7 @@ void ListWidget::refreshAttachmentsFromTill(int from, int till) {
 	if (from == till) {
 		return;
 	}
-	const auto hidesDates = HidesDates(_context);
+	const auto hidesDates = this->hidesDates();
 	const auto showBars = _delegate->listShowForumThreadBars();
 	const auto previousShown = [&]() -> Element* {
 		for (auto i = from; i != 0;) {
