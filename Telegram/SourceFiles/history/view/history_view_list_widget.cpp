@@ -487,7 +487,7 @@ void ListWidget::enumerateDates(Method method) {
 
 		// Call method on a date for all messages that have it and for those who are not showing it
 		// because they are in a one day together with the previous message if they are top-most visible.
-		if (view->displayDate() || (!item->isEmpty() && itemtop <= _visibleTop)) {
+		if (view->displayDate() || (!item->hideDisplayDate() && itemtop <= _visibleTop)) {
 			if (lowestInOneDayItemBottom < 0) {
 				lowestInOneDayItemBottom = itembottom - view->marginBottom();
 			}

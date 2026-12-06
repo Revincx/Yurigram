@@ -1153,6 +1153,8 @@ PRIVATE
     history/view/controls/history_view_forward_panel.h
     history/view/controls/history_view_link_preview_box.cpp
     history/view/controls/history_view_link_preview_box.h
+    history/view/controls/history_view_reply_preview_box.cpp
+    history/view/controls/history_view_reply_preview_box.h
     history/view/controls/history_view_bot_menu_hold.cpp
     history/view/controls/history_view_bot_menu_hold.h
     history/view/controls/history_view_rich_draft_preview.cpp
