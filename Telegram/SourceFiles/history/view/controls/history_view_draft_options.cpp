@@ -298,7 +298,7 @@ PreviewWrap::PreviewWrap(
 
 	session->downloaderTaskFinished(
 	) | rpl::on_next([=] {
-		if (_section == Section::Preview && !_entries.empty()) {
+		if (!_entries.empty()) {
 			update();
 		}
 	}, lifetime());
@@ -646,6 +646,8 @@ void PreviewWrap::highlightUsedLink(
 void PreviewWrap::paintEvent(QPaintEvent *e) {
 	auto p = Painter(this);
 
+	auto y = _position.y();
+	p.save();
 	p.translate(_position);
 
 	auto context = _theme->preparePaintContext(
@@ -685,12 +687,16 @@ void PreviewWrap::paintEvent(QPaintEvent *e) {
 		const auto height = entry.view->height();
 		p.translate(0, height);
 		context.translate(0, -height);
+		y += height;
 	}
+	p.restore();
 	const auto top = _entries.empty() ? nullptr : _entries.back().view.get();
 	if (top && top->displayFromPhoto()) {
-		auto userpicBottom = height()
-			- top->marginBottom()
-			- top->marginTop();
+		const auto itemBottom = y;
+		const auto itemTop = y - top->height();
+		const auto userpicBottom = std::max(
+			itemBottom - top->marginBottom(),
+			itemTop + top->marginTop() + st::msgPhotoSize);
 		const auto item = top->data();
 		const auto userpicTop = userpicBottom - st::msgPhotoSize;
 		if (const auto from = item->displayFrom()) {
