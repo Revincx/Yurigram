@@ -62,6 +62,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtCore/QMimeData>
 #include <QtGui/QClipboard>
 #include <QtGui/QGuiApplication>
+#include <QtGui/QImageWriter>
 
 #include <array>
 #include <cmath>
@@ -76,10 +77,14 @@ constexpr auto kPrefShowReply = "messages_preview/show_reply";
 constexpr auto kPrefShowReactions = "messages_preview/show_reactions";
 constexpr auto kPrefBackgroundMode = "messages_preview/background_mode";
 constexpr auto kPrefSolidColor = "messages_preview/solid_color";
+constexpr auto kPrefImageFormat = "messages_preview/image_format";
 
 constexpr auto kCustomColorButtonParts = 7;
 constexpr auto kMaxScreenshotSide = 16384;
 constexpr auto kMaxScreenshotPixels = qint64(32) * 1024 * 1024;
+constexpr auto kJpegQuality = 92;
+constexpr auto kWebpQuality = 95;
+constexpr auto kAvifQuality = 90;
 
 using SolidPalette = std::array<QColor, kCustomColorButtonParts>;
 
@@ -87,6 +92,13 @@ enum class PreviewBackgroundMode : int {
 	Chat = 0,
 	Solid = 1,
 	Transparent = 2,
+};
+
+enum class PreviewImageFormat : int {
+	Png = 0,
+	Jpeg = 1,
+	Webp = 2,
+	Avif = 3,
 };
 
 struct PreviewDisplayOptions {
@@ -403,17 +415,121 @@ void PaintChatBackgroundForScreenshot(
 	p.fillRect(rect, st::windowBg);
 }
 
-void CopyImageToClipboard(QImage image) {
-	auto mime = std::make_unique<QMimeData>();
+[[nodiscard]] bool IsImageFormatSupported(PreviewImageFormat format) {
+	static const auto kSupported = [] {
+		auto set = base::flat_set<QByteArray>();
+		for (const auto &entry : QImageWriter::supportedImageFormats()) {
+			set.emplace(entry.toLower());
+		}
+		return set;
+	}();
+	switch (format) {
+	case PreviewImageFormat::Png:
+		return true;
+	case PreviewImageFormat::Jpeg:
+		return kSupported.contains("jpeg") || kSupported.contains("jpg");
+	case PreviewImageFormat::Webp:
+		return kSupported.contains("webp");
+	case PreviewImageFormat::Avif:
+		return kSupported.contains("avif");
+	}
+	Unexpected("Format in IsImageFormatSupported.");
+}
+
+[[nodiscard]] QString ImageFormatName(PreviewImageFormat format) {
+	switch (format) {
+	case PreviewImageFormat::Png: return u"PNG"_q;
+	case PreviewImageFormat::Jpeg: return u"JPEG"_q;
+	case PreviewImageFormat::Webp: return u"WEBP"_q;
+	case PreviewImageFormat::Avif: return u"AVIF"_q;
+	}
+	Unexpected("Format in ImageFormatName.");
+}
+
+[[nodiscard]] QString ImageFormatMime(PreviewImageFormat format) {
+	switch (format) {
+	case PreviewImageFormat::Png: return u"image/png"_q;
+	case PreviewImageFormat::Jpeg: return u"image/jpeg"_q;
+	case PreviewImageFormat::Webp: return u"image/webp"_q;
+	case PreviewImageFormat::Avif: return u"image/avif"_q;
+	}
+	Unexpected("Format in ImageFormatMime.");
+}
+
+[[nodiscard]] PreviewImageFormat LoadImageFormat(PreviewBackgroundMode mode) {
+	const auto raw = Core::App().settings().readPref<int>(
+		kPrefImageFormat,
+		int(PreviewImageFormat::Png));
+	if (raw < int(PreviewImageFormat::Png)
+		|| raw > int(PreviewImageFormat::Avif)) {
+		return PreviewImageFormat::Png;
+	}
+	const auto format = PreviewImageFormat(raw);
+	if (!IsImageFormatSupported(format)
+		|| (mode == PreviewBackgroundMode::Transparent
+			&& format == PreviewImageFormat::Jpeg)) {
+		return PreviewImageFormat::Png;
+	}
+	return format;
+}
+
+void SaveImageFormat(PreviewImageFormat format) {
+	Core::App().settings().writePref<int>(kPrefImageFormat, int(format));
+	Core::App().saveSettingsDelayed();
+}
+
+[[nodiscard]] bool CopyImageToClipboard(
+		QImage image,
+		PreviewImageFormat format,
+		bool transparent) {
 	auto bytes = QByteArray();
 	{
 		auto buffer = QBuffer(&bytes);
-		if (buffer.open(QIODevice::WriteOnly) && image.save(&buffer, "PNG")) {
-			mime->setData(u"image/png"_q, bytes);
+		if (!buffer.open(QIODevice::WriteOnly)) {
+			return false;
+		}
+		auto writer = QImageWriter(&buffer, [&] {
+			switch (format) {
+			case PreviewImageFormat::Png: return QByteArray("PNG");
+			case PreviewImageFormat::Jpeg: return QByteArray("JPEG");
+			case PreviewImageFormat::Webp: return QByteArray("WEBP");
+			case PreviewImageFormat::Avif: return QByteArray("AVIF");
+			}
+			Unexpected("Format in CopyImageToClipboard.");
+		}());
+		auto encoded = QImage();
+		switch (format) {
+		case PreviewImageFormat::Png:
+			encoded = image;
+			break;
+		case PreviewImageFormat::Jpeg:
+			writer.setQuality(kJpegQuality);
+			encoded = image.convertToFormat(QImage::Format_RGB32);
+			break;
+		case PreviewImageFormat::Webp:
+			writer.setQuality(kWebpQuality);
+			encoded = image.convertToFormat(transparent
+				? QImage::Format_ARGB32
+				: QImage::Format_RGB32);
+			break;
+		case PreviewImageFormat::Avif:
+			writer.setQuality(kAvifQuality);
+			encoded = transparent
+				? image
+				: image.convertToFormat(QImage::Format_RGB32);
+			break;
+		}
+		if (!writer.write(encoded) || bytes.isEmpty()) {
+			return false;
 		}
 	}
-	mime->setImageData(std::move(image));
+	auto mime = std::make_unique<QMimeData>();
+	mime->setData(ImageFormatMime(format), bytes);
+	if (format == PreviewImageFormat::Png) {
+		mime->setImageData(std::move(image));
+	}
 	QGuiApplication::clipboard()->setMimeData(mime.release());
+	return true;
 }
 
 [[nodiscard]] rpl::producer<QString> BackgroundModeLabel(
@@ -621,6 +737,10 @@ public:
 	void setDisplayOptions(const PreviewDisplayOptions &options);
 	void setBackgroundOptions(const PreviewBackgroundOptions &options);
 	[[nodiscard]] PreviewBackgroundOptions backgroundOptions() const;
+	[[nodiscard]] auto backgroundModeChanges() const
+		-> rpl::producer<PreviewBackgroundMode>;
+	void setImageFormat(PreviewImageFormat format);
+	[[nodiscard]] PreviewImageFormat imageFormat() const;
 	[[nodiscard]] int measureDesiredWidth(int minWidth, int maxWidth);
 	[[nodiscard]] QImage renderScreenshot();
 
@@ -725,6 +845,8 @@ private:
 	const std::optional<AvailableDisplayControls> _availableControls;
 	ElementDisplayOverrides _displayOverrides;
 	PreviewBackgroundOptions _backgroundOptions;
+	rpl::event_stream<PreviewBackgroundMode> _backgroundModeChanges;
+	PreviewImageFormat _imageFormat = PreviewImageFormat::Png;
 	QBrush _transparentBrush;
 	rpl::variable<MessageIdsList> _ids;
 	base::flat_map<FullMsgId, int> _order;
@@ -965,6 +1087,7 @@ MessagesPreviewWrap::MessagesPreviewWrap(
 	}
 	if (_availableControls) {
 		_backgroundOptions = LoadBackgroundOptions(_style->dark());
+		_imageFormat = LoadImageFormat(_backgroundOptions.mode);
 		style::PaletteChanged(
 		) | rpl::on_next([=] {
 			_transparentBrush = TransparentPreviewBrush(_style->dark());
@@ -1092,16 +1215,32 @@ void MessagesPreviewWrap::setDisplayOptions(
 
 void MessagesPreviewWrap::setBackgroundOptions(
 		const PreviewBackgroundOptions &options) {
-	if (_backgroundOptions.mode == options.mode
-		&& _backgroundOptions.solidColor == options.solidColor) {
+	const auto modeChanged = (_backgroundOptions.mode != options.mode);
+	if (!modeChanged && _backgroundOptions.solidColor == options.solidColor) {
 		return;
 	}
 	_backgroundOptions = options;
+	if (modeChanged) {
+		_backgroundModeChanges.fire_copy(options.mode);
+	}
 	repaintAll();
 }
 
 PreviewBackgroundOptions MessagesPreviewWrap::backgroundOptions() const {
 	return _backgroundOptions;
+}
+
+auto MessagesPreviewWrap::backgroundModeChanges() const
+-> rpl::producer<PreviewBackgroundMode> {
+	return _backgroundModeChanges.events();
+}
+
+void MessagesPreviewWrap::setImageFormat(PreviewImageFormat format) {
+	_imageFormat = format;
+}
+
+PreviewImageFormat MessagesPreviewWrap::imageFormat() const {
+	return _imageFormat;
 }
 
 int MessagesPreviewWrap::measureDesiredWidth(int minWidth, int maxWidth) {
@@ -1909,6 +2048,111 @@ void SetupBackgroundControls(
 		valueLabel->naturalWidthValue() | rpl::to_empty);
 }
 
+void SetupImageFormatControls(
+		not_null<Ui::VerticalLayout*> container,
+		not_null<MessagesPreviewWrap*> preview) {
+	const auto &st = st::powerSavingButton;
+
+	const auto button = container->add(object_ptr<Ui::SettingsButton>(
+		container,
+		nullptr,
+		st));
+	Settings::AddButtonIcon(button, st, { &st::menuIconPhoto });
+
+	struct State {
+		explicit State(PreviewImageFormat initial)
+		: format(initial)
+		, group(std::make_shared<Ui::RadiobuttonGroup>(int(initial))) {
+		}
+
+		rpl::variable<PreviewImageFormat> format;
+		std::shared_ptr<Ui::RadiobuttonGroup> group;
+	};
+	const auto state = button->lifetime().make_state<State>(
+		preview->imageFormat());
+
+	const auto wrap = container->add(
+		object_ptr<Ui::SlideWrap<Ui::VerticalLayout>>(
+			container,
+			object_ptr<Ui::VerticalLayout>(container)));
+	const auto inner = wrap->entity();
+	const auto addOption = [&](
+			not_null<Ui::VerticalLayout*> target,
+			PreviewImageFormat format) {
+		const auto radio = target->add(
+			object_ptr<Ui::Radiobutton>(
+				target,
+				state->group,
+				int(format),
+				ImageFormatName(format),
+				st::settingsCheckbox),
+			st.padding);
+		const auto rowButton = AttachRowRipple(target, radio, st.padding);
+		rowButton->setClickedCallback([=] {
+			state->group->setValue(int(format));
+		});
+	};
+
+	addOption(inner, PreviewImageFormat::Png);
+	auto jpegWrap = (Ui::SlideWrap<Ui::VerticalLayout>*)nullptr;
+	if (IsImageFormatSupported(PreviewImageFormat::Jpeg)) {
+		jpegWrap = inner->add(
+			object_ptr<Ui::SlideWrap<Ui::VerticalLayout>>(
+				inner,
+				object_ptr<Ui::VerticalLayout>(inner)));
+		addOption(jpegWrap->entity(), PreviewImageFormat::Jpeg);
+		const auto initialAllowJpeg = (preview->backgroundOptions().mode
+			!= PreviewBackgroundMode::Transparent);
+		jpegWrap->toggle(initialAllowJpeg, anim::type::instant);
+	}
+	if (IsImageFormatSupported(PreviewImageFormat::Webp)) {
+		addOption(inner, PreviewImageFormat::Webp);
+	}
+	if (IsImageFormatSupported(PreviewImageFormat::Avif)) {
+		addOption(inner, PreviewImageFormat::Avif);
+	}
+	wrap->hide(anim::type::instant);
+
+	state->group->setChangedCallback([=](int value) {
+		const auto format = PreviewImageFormat(value);
+		state->format = format;
+		SaveImageFormat(format);
+		preview->setImageFormat(format);
+	});
+	if (jpegWrap) {
+		preview->backgroundModeChanges(
+		) | rpl::on_next([=](PreviewBackgroundMode mode) {
+			const auto allowJpeg = (mode != PreviewBackgroundMode::Transparent);
+			jpegWrap->toggle(allowJpeg, anim::type::normal);
+			if (!allowJpeg
+				&& state->format.current() == PreviewImageFormat::Jpeg) {
+				state->group->setValue(int(PreviewImageFormat::Png));
+			}
+		}, inner->lifetime());
+	}
+
+	const auto label = Ui::CreateChild<Ui::FlatLabel>(
+		button,
+		tr::lng_messages_preview_image_format(),
+		st::rightsButtonNameLabel);
+	label->setAttribute(Qt::WA_TransparentForMouseEvents);
+	const auto valueLabel = Ui::CreateChild<Ui::FlatLabel>(
+		button,
+		state->format.value() | rpl::map([](PreviewImageFormat format) {
+			return tr::bold(ImageFormatName(format));
+		}));
+	valueLabel->setAttribute(Qt::WA_TransparentForMouseEvents);
+	const auto arrow = AttachExpandArrow(button, wrap);
+	LayoutExpandHeader(
+		button,
+		label,
+		valueLabel,
+		arrow,
+		st.padding.left(),
+		st.padding.right(),
+		valueLabel->naturalWidthValue() | rpl::to_empty);
+}
+
 void MessagesPreviewBox(
 		not_null<Ui::GenericBox*> box,
 		not_null<Window::SessionController*> controller,
@@ -1957,7 +2201,16 @@ void MessagesPreviewBox(
 					tr::lng_messages_preview_screenshot_too_large(tr::now));
 				return;
 			}
-			CopyImageToClipboard(std::move(image));
+			const auto transparent = (preview->backgroundOptions().mode
+				== PreviewBackgroundMode::Transparent);
+			if (!CopyImageToClipboard(
+					std::move(image),
+					preview->imageFormat(),
+					transparent)) {
+				show->showToast(
+					tr::lng_messages_preview_screenshot_copy_failed(tr::now));
+				return;
+			}
 			show->showToast({
 				.text = {
 					tr::lng_messages_preview_screenshot_copied(tr::now),
@@ -1977,6 +2230,7 @@ void MessagesPreviewBox(
 			Ui::AddSkip(bottom, st::settingsPrivacySkipTop);
 			SetupDisplayControls(bottom, preview, *displayControls);
 			SetupBackgroundControls(bottom, box->uiShow(), preview);
+			SetupImageFormatControls(bottom, preview);
 			Ui::AddSkip(bottom, st::settingsPrivacySkipTop);
 		}
 		if (bottomNotice) {

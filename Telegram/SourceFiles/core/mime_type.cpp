@@ -16,8 +16,26 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include <kurlmimedata.h>
 
+#include <array>
+
 namespace Core {
 namespace {
+
+[[nodiscard]] const std::array<QString, 4> &EncodedImageMimes() {
+	static const auto kMimes = std::array{
+		u"image/avif"_q,
+		u"image/webp"_q,
+		u"image/jpeg"_q,
+		u"image/png"_q,
+	};
+	return kMimes;
+}
+
+[[nodiscard]] bool HasEncodedMimeImage(not_null<const QMimeData*> data) {
+	return ranges::any_of(EncodedImageMimes(), [&](const QString &mime) {
+		return data->hasFormat(mime);
+	});
+}
 
 [[nodiscard]] bool IsImageFromFirefox(not_null<const QMimeData*> data) {
 	// See https://bugs.telegram.org/c/6765/public
@@ -198,6 +216,13 @@ std::shared_ptr<QMimeData> ShareMimeMediaData(
 		&& original->hasFormat(u"image/jpeg"_q)) {
 		result->setData(u"application/x-td-use-jpeg"_q, "1");
 		result->setData(u"image/jpeg"_q, original->data(u"image/jpeg"_q));
+	} else if (!original->hasImage()) {
+		for (const auto &mime : EncodedImageMimes()) {
+			if (original->hasFormat(mime)) {
+				result->setData(mime, original->data(mime));
+				break;
+			}
+		}
 	}
 	if (auto list = ReadMimeUrls(original); !list.isEmpty()) {
 		result->setUrls(std::move(list));
@@ -226,6 +251,20 @@ MimeImageData ReadMimeImage(not_null<const QMimeData*> data) {
 			return {};
 		}
 		return { .image = std::move(image) };
+	} else {
+		for (const auto &mime : EncodedImageMimes()) {
+			if (!data->hasFormat(mime)) {
+				continue;
+			}
+			auto bytes = data->data(mime);
+			auto read = Images::Read({ .content = bytes });
+			if (!read.image.isNull()) {
+				return {
+					.image = std::move(read.image),
+					.content = std::move(bytes),
+				};
+			}
+		}
 	}
 	return {};
 }
@@ -243,7 +282,7 @@ QList<QUrl> ReadMimeUrls(not_null<const QMimeData*> data) {
 }
 
 bool CanSendFiles(not_null<const QMimeData*> data) {
-	if (data->hasImage()) {
+	if (data->hasImage() || HasEncodedMimeImage(data)) {
 		return true;
 	} else if (const auto urls = ReadMimeUrls(data); !urls.empty()) {
 		if (ranges::all_of(urls, &QUrl::isLocalFile)) {
