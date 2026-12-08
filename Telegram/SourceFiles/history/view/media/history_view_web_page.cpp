@@ -1771,6 +1771,9 @@ int WebPage::minBubbleWidthForNarrowBubble() const {
 }
 
 void WebPage::playAnimation(bool autoplay) {
+	if (!isDisplayed()) {
+		return;
+	}
 	if (_attach) {
 		if (autoplay) {
 			_attach->autoplayAnimation();
@@ -1783,7 +1786,9 @@ void WebPage::playAnimation(bool autoplay) {
 bool WebPage::isDisplayed() const {
 	return !_data->pendingTill
 		&& !_data->failed
-		&& !_parent->data()->Has<HistoryMessageLogEntryOriginal>();
+		&& !_parent->data()->Has<HistoryMessageLogEntryOriginal>()
+		&& !((this == _parent->media())
+			&& _parent->delegate()->elementDisplayOverrides().hideWebPage);
 }
 
 QString WebPage::additionalInfoString() const {

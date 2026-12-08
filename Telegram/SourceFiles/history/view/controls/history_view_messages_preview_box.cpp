@@ -20,6 +20,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_session.h"
 #include "data/data_thread.h"
 #include "data/data_user.h"
+#include "data/data_web_page.h"
 #include "dialogs/dialogs_key.h"
 #include "history/view/history_view_element.h"
 #include "history/view/history_view_list_widget.h"
@@ -76,6 +77,8 @@ constexpr auto kPrefShowMemberTag = "messages_preview/show_member_tag";
 constexpr auto kPrefShowTimestamp = "messages_preview/show_timestamp";
 constexpr auto kPrefShowReply = "messages_preview/show_reply";
 constexpr auto kPrefShowReactions = "messages_preview/show_reactions";
+constexpr auto kPrefShowWebPage = "messages_preview/show_webpage";
+constexpr auto kPrefShowButtons = "messages_preview/show_buttons";
 constexpr auto kPrefBackgroundMode = "messages_preview/background_mode";
 constexpr auto kPrefSolidColor = "messages_preview/solid_color";
 constexpr auto kPrefImageFormat = "messages_preview/image_format";
@@ -108,6 +111,8 @@ struct PreviewDisplayOptions {
 	bool showTimestamp = true;
 	bool showReply = true;
 	bool showReactions = true;
+	bool showWebPage = true;
+	bool showButtons = true;
 };
 
 struct PreviewBackgroundOptions {
@@ -120,6 +125,8 @@ struct AvailableDisplayControls {
 	bool memberTag = false;
 	bool reply = false;
 	bool reactions = false;
+	bool webpage = false;
+	bool buttons = false;
 };
 
 struct MessagesPreviewConfig {
@@ -193,6 +200,8 @@ struct MessagesPreviewConfig {
 		.showTimestamp = settings.readPref<bool>(kPrefShowTimestamp, true),
 		.showReply = settings.readPref<bool>(kPrefShowReply, true),
 		.showReactions = settings.readPref<bool>(kPrefShowReactions, true),
+		.showWebPage = settings.readPref<bool>(kPrefShowWebPage, true),
+		.showButtons = settings.readPref<bool>(kPrefShowButtons, true),
 	};
 }
 
@@ -560,6 +569,8 @@ void SaveImageFormat(PreviewImageFormat format) {
 		.hideReply = !options.showReply,
 		.hideReactions = !options.showReactions,
 		.hideRightBadge = !options.showMemberTag,
+		.hideWebPage = !options.showWebPage,
+		.hideInlineKeyboard = !options.showButtons,
 		.hideCommentsButton = true,
 		.hideRightAction = true,
 		.forceIncomingLayout = true,
@@ -643,6 +654,27 @@ void SaveImageFormat(PreviewImageFormat format) {
 		}
 		if (!result.reactions && !item->reactions().empty()) {
 			result.reactions = true;
+		}
+		if (!result.webpage
+			&& !item->hideLinks()
+			&& item->computeUnavailableReason().isEmpty()
+			&& !item->Has<HistoryMessageLogEntryOriginal>()) {
+			if (const auto media = item->media()) {
+				if (const auto webpage = media->webpage()) {
+					if (!webpage->pendingTill && !webpage->failed) {
+						result.webpage = true;
+					}
+				}
+			}
+		}
+		if (!result.buttons) {
+			if (const auto markup = item->inlineReplyMarkup()) {
+				if (!markup->data.rows.empty()
+					&& !markup->hiddenBy(item->media())
+					&& !item->hideInlineKeyboard()) {
+					result.buttons = true;
+				}
+			}
 		}
 	}
 	result.senderName = hasItems && allPrivate;
@@ -1890,6 +1922,18 @@ void SetupDisplayControls(
 			tr::lng_messages_preview_element_reactions(tr::marked),
 			&PreviewDisplayOptions::showReactions,
 			kPrefShowReactions);
+	}
+	if (available.webpage) {
+		addOption(
+			tr::lng_messages_preview_element_webpage(tr::marked),
+			&PreviewDisplayOptions::showWebPage,
+			kPrefShowWebPage);
+	}
+	if (available.buttons) {
+		addOption(
+			tr::lng_messages_preview_element_buttons(tr::marked),
+			&PreviewDisplayOptions::showButtons,
+			kPrefShowButtons);
 	}
 	wrap->hide(anim::type::instant);
 

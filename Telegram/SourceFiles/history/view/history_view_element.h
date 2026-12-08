@@ -120,6 +120,8 @@ struct ElementDisplayOverrides {
 	bool hideReply = false;
 	bool hideReactions = false;
 	bool hideRightBadge = false;
+	bool hideWebPage = false;
+	bool hideInlineKeyboard = false;
 	bool hideCommentsButton = false;
 	bool hideRightAction = false;
 	bool forceIncomingLayout = false;

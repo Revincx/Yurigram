@@ -1609,6 +1609,9 @@ void Element::setPendingResize() {
 
 void Element::refreshDisplayOverrides() {
 	refreshReactions();
+	if (_media && !_media->isDisplayed()) {
+		_media->stopAnimation();
+	}
 	invalidateTextSizeCache();
 	setPendingResize();
 }
@@ -1646,7 +1649,8 @@ bool Element::hidesBottomInfo() const {
 }
 
 ReplyKeyboard *Element::inlineReplyKeyboard() const {
-	return (_context == Context::MediaEditor)
+	return (_context == Context::MediaEditor
+			|| _delegate->elementDisplayOverrides().hideInlineKeyboard)
 		? nullptr
 		: _data->inlineReplyKeyboard();
 }
@@ -2501,7 +2505,9 @@ bool Element::computeIsAttachToPrevious(not_null<Element*> previous) {
 			&& (item->isEphemeral() == prev->isEphemeral())
 			&& mayBeAttached(this)
 			&& mayBeAttached(previous)
-			&& (!previousMarkup || previousMarkup->hiddenBy(prev->media()))
+			&& (_delegate->elementDisplayOverrides().hideInlineKeyboard
+				|| !previousMarkup
+				|| previousMarkup->hiddenBy(prev->media()))
 			&& (item->topicRootId() == prev->topicRootId())
 			&& sameReceiver()
 			&& sameAnchored();
