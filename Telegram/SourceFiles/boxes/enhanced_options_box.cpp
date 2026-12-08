@@ -86,7 +86,7 @@ void ExtraContextMenuBox::prepare() {
 	const auto options = std::vector<OptionEntry>{
 		{ EnhancedSettings::ExtraContextMenuOption::Repeater, tr::lng_context_repeater(tr::now) },
 		{ EnhancedSettings::ExtraContextMenuOption::MoreForward, tr::lng_context_more_forward(tr::now) },
-		{ EnhancedSettings::ExtraContextMenuOption::Preview, tr::lng_context_preview_message(tr::now) },
+		{ EnhancedSettings::ExtraContextMenuOption::Preview, tr::lng_context_screenshot_message(tr::now) },
 		{ EnhancedSettings::ExtraContextMenuOption::HideMessage, tr::lng_context_hide_message(tr::now) },
 		{ EnhancedSettings::ExtraContextMenuOption::ViewAsJson, tr::lng_context_view_as_json(tr::now) },
 	};

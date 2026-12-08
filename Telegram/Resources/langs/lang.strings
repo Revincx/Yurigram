@@ -9713,7 +9713,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_context_view_as_json" = "View As JSON";
 "lng_context_view_peer_info" = "View Peer Info";
 "lng_context_more_forward" = "More forwards";
-"lng_context_preview_message" = "Preview";
+"lng_context_screenshot_message" = "Screenshot";
 
 "lng_pinned_message_show" = "Show pinned message";
 "lng_pinned_message_hide" = "Hide pinned message";

@@ -2150,11 +2150,11 @@ void AddMessagePreviewAction(
 		return;
 	}
 	menu->addAction(
-		tr::lng_context_preview_message(tr::now),
+		tr::lng_context_screenshot_message(tr::now),
 		[show = controller->uiShow(), ids = std::move(ids)] {
 			Controls::ShowMessagesPreview({ .show = show, .ids = ids });
 		},
-		&st::menuIconShowInChat);
+		&st::menuIconScreenshot);
 }
 
 bool AddBotUseRepeaterAction(

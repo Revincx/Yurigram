@@ -199,6 +199,7 @@ menuIconOrderPrice: icon {{ "menu/order_price", menuIconColor }};
 menuIconOrderDate: icon {{ "menu/order_date", menuIconColor }};
 menuIconOrderNumber: icon {{ "menu/order_number", menuIconColor }};
 menuIconJson: icon {{ "menu/json", menuIconColor }};
+menuIconScreenshot: icon {{ "menu/camera", menuIconColor }};
 menuIconAdd: icon {{ "menu/add", menuIconColor }};
 menuIconStickerCreate: icon {{ "menu/sticker_add", menuIconColor }};
 menuIconStickerAdd: icon {{ "menu/sticker_select", menuIconColor }};
