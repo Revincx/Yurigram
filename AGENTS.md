@@ -1,30 +1,31 @@
 # Agent Guide for Telegram Desktop
 
-This guide defines repository-wide instructions for coding agents working with the Telegram Desktop codebase.
+Repository-wide instructions for coding agents. Codex reads only the first
+32 KiB of this file, so keep it under 30 KiB: state each rule once, and put a
+situational procedure in `.agents/shared/` behind a pointer that names its
+trigger.
 
 ## AI Tasks
 
-In this repository "task" is a specific term. It always means one work record in
-the sibling `ai-tdesktop` repository, never a `TODO` comment, a checklist item,
-or a unit of work invented during the current conversation. "The tasks", "the
-queue", "the board", "what's most pressing", and a bare task slug all refer to
-that queue.
+"Task" always means one work record in the sibling `ai-tdesktop` repository,
+never a `TODO` comment, a checklist item or a unit of work invented in the
+conversation. "The tasks", "the queue", "the board", "what's most pressing"
+and a bare task slug all refer to that queue.
 
-- The queue lives in `../ai-tdesktop`, a sibling of this checkout, with one
-  record per directory under `tasks/YYYY/MM/DD/<slug>/`. A task id is that dated
-  path, for example `2026/07/18/fix-community-forward`, and it is the only
-  durable link between a source commit and its task. Linked slot worktrees live
-  in `../ai-tdesktop-worktrees`. Read `../ai-tdesktop/AGENTS.md` before doing
-  anything inside that repository.
-- Each record holds `task.md` — one `# ` title line, then one self-contained
-  paragraph that is the task's description wherever it is summarized — and
-  `state.yaml` with `status`, `type`, `depends_on`, `claimed_by`, and dates.
-  Open statuses are `todo`, `in-progress`, `blocked`, and `split-required`;
-  `approved` is completed history, and `split.yaml` / `superseded.yaml` mark
+- The queue is `../ai-tdesktop`, one record per `tasks/YYYY/MM/DD/<slug>/`.
+  That dated path, such as `2026/07/18/fix-community-forward`, is the task id
+  and the only durable link between a source commit and its task. Linked slot
+  worktrees live in `../ai-tdesktop-worktrees`. Read
+  `../ai-tdesktop/AGENTS.md` before doing anything inside that repository.
+- A record holds `task.md` (one `# ` title line, then one self-contained
+  paragraph that is the task's description wherever it is summarized) and
+  `state.yaml` (`status`, `type`, `depends_on`, `claimed_by`, dates). Open
+  statuses are `todo`, `in-progress`, `blocked` and `split-required`;
+  `approved` is completed history; `split.yaml` / `superseded.yaml` mark
   retired records.
-- To browse the queue, read those files directly. Do not run `python3 ai.py`: it
-  is a full-screen browser for the user's own terminal and refuses to run in a
-  pipe. A compact open listing:
+- Browse by reading those files, not with `python3 ai.py`, a full-screen
+  browser for the user's own terminal that refuses to run in a pipe. A
+  compact open listing:
 
 ```bash
 cd ../ai-tdesktop && for state in tasks/*/*/*/*/state.yaml; do
@@ -132,6 +133,27 @@ The scheduled dependency monitor remains advisory and does not implement fixes.
 
 ## Build Configuration
 
+Dependencies sit beside the checkout: `../Libraries` (macOS, Linux, 32-bit
+Windows), `../win64/Libraries` (64-bit Windows) and `../ThirdParty` (build
+tools); "libraries not found" means the checkout is not beside them. `out/`
+is the already configured build tree. `Telegram/build/version` holds the
+version.
+
+- **Windows:** Visual Studio 2022. Build from the Native Tools Command Prompt
+  matching the target: x64 for `win64`, x86 for `win`, ARM64 for `winarm`.
+- **Linux:** set the `QT` environment variable if needed.
+- **macOS:** Xcode, with Qt in `../Libraries/local/Qt-*`. To configure a new
+  `out/` tree, export `QT` as the version this checkout has
+  (`export QT=6.11.1` for `../Libraries/local/Qt-6.11.1`; it names a
+  directory, not a constant). To reconfigure an existing tree, do **not**
+  export it: run `env -u QT cmake -S . -B out`.
+  `cmake/external/qt/package.cmake` forces an exported `QT` into the
+  `qt_requested` cache entry, and a value that disagrees with the tree fails
+  the regeneration. The project then keeps its old source list: new sources
+  are never compiled, which surfaces as undefined-symbol link errors, not a
+  configure error, and new `.style` modules leave the generated `style_*.h`
+  includes stale.
+
 ### Build Commands
 
 Every configure, build or compile an agent starts in this checkout, of `out/`
@@ -143,14 +165,23 @@ timing leg holding one (`.agents/shared/test-loop.md`) releases it or it
 expires, at most 20 minutes, and it always exits 0. Allow for that in a
 foreground command's timeout, or run the guarded sequence in the background.
 
-**From repository root, run:**
+From the repository root:
 
 ```bash
 python3 .agents/skills/process-inbox/scripts/workspace.py build-wait
 cmake --build out --config Debug --target Telegram
 ```
 
-That's it. The `out/` directory is already configured. The executable will be at `out/Debug/Telegram.exe`.
+The result is `out/Debug/Telegram.exe` (`Telegram.app` on macOS). In a native
+Windows shell that does not support `cd`, give both lines quoted absolute
+paths: `"SOURCE_ROOT\.agents\skills\process-inbox\scripts\workspace.py"` and
+`"SOURCE_ROOT\out"`. A WSL/Linux checkout replaces the `cmake` line with the
+Linux Docker build `Telegram/build/docker/centos_env/build_debug.sh`, which
+produces `out/Debug/Telegram`. On a Windows machine the build reservation is
+the native Windows one: `build-wait` in a WSL checkout reaches it through the
+`TDESKTOP_WINDOWS_BUILD_WAIT` shim that `.agents/shared/wsl-checkout.md` sets
+up, and when that setting is missing or unusable or the shim fails, it prints
+a diagnostic and goes on.
 
 **On Linux, build with:**
 
@@ -169,23 +200,17 @@ cmake --build "l:\Telegram\tx64\out" --config Debug --target Telegram
 
 **Never build Release** - it's extremely heavy and not needed for routine changes.
 
-**On macOS, never run an Xcode clean against `out/`** - not `--target clean`,
+**On macOS, never run an Xcode clean against `out/`**: not `--target clean`,
 not `--clean-first` with any target, not `xcodebuild ... clean` and not a
-Clean in the Xcode app. Xcode's build-products folder for `Telegram` is
-`out/Debug`, which also holds the portable account folders. When `out/Debug`
-carries the `com.apple.xcode.CreatedByBuildSystem` extended attribute,
-`--target clean` deletes `out/Debug` with every folder in it, and
-`--target Telegram --clean-first` does the same before it builds. Without the
-attribute, `--target clean` refuses to delete `out/Debug` and ends
-`** CLEAN FAILED **` (exit 65). It ends the same way when it refuses only
-another, unmarked products folder and deletes a marked `out/Debug`, so exit 65
-alone does not prove that `out/Debug` survived. To force a full recompile,
-follow the `out/build` deletion in "### Forcing a full recompile on macOS"
-under "## Troubleshooting" exactly as written there, its precondition and its
-checks before and after the rebuild included. Never mark `out/Debug` deletable
-with `xattr -w com.apple.xcode.CreatedByBuildSystem true`, as the note in
-Xcode's refusal suggests, and never move, rename or remove any `out/Debug`
-entry to make a clean succeed.
+Clean in the Xcode app. Xcode's products folder for `Telegram` is
+`out/Debug`, which also holds the portable account folders, and a clean can
+delete it whole; ending `** CLEAN FAILED **` (exit 65) does not prove that it
+survived. Never mark `out/Debug` deletable with
+`xattr -w com.apple.xcode.CreatedByBuildSystem true`, as Xcode's refusal
+suggests, and never move, rename or remove any `out/Debug` entry to make a
+clean succeed. To force a full recompile, follow "## Procedure" in
+`.agents/shared/macos-full-recompile.md` exactly as written, its precondition
+and its checks before and after the rebuild included.
 
 ## Platform-Specific Requirements
 
@@ -257,7 +282,7 @@ Do not terminate a Telegram process or delete locked build output. Report the
 exact locked path and ask the user to close the relevant Telegram/debugger
 before rebuilding.
 
-## Best Practices
+### WSL checkout opened from Windows
 
 1. **Always use Debug builds** - Release builds are extremely heavy
 2. **Don't build Release configuration** - it is unnecessary for routine changes
@@ -276,19 +301,20 @@ behavior as unverified for the user to check.
 ## Harness documentation
 
 Keep `Telegram/SourceFiles/test/README.md` a short mandatory guide, under
-8 KiB. When adding or changing a harness helper, follow
-`Telegram/SourceFiles/test/docs/adding-helpers.md`: add or update one helper
-index row and its on-demand reference, and keep the source header focused on
-its callable contract. Detailed examples, platform caveats and diagnostic
-history belong in the references, not in the mandatory README. Overlay work
-reads that guide, the references selected by the task and their headers;
-never require reading every helper page.
+8 KiB, and follow `Telegram/SourceFiles/test/docs/adding-helpers.md` when
+adding or changing a harness helper: it says where the index row, the
+on-demand reference and the header contract go. Overlay work reads that
+guide, the references the task selects and their headers; never require
+reading every helper page.
 
 ## Text File Format
 
-- On Windows, keep project text files with CRLF line endings.
-- Do not save source, header, build/config, style, or localization files as UTF-8 with BOM. Use UTF-8 without BOM.
-- When rewriting project text files for normalization, preserve file content otherwise and do not introduce a BOM.
+- In a native Windows checkout, keep project text files with CRLF line
+  endings; in a WSL/Linux checkout keep them LF-only, unless a file already
+  uses another convention.
+- Save source, header, build/config, style and localization files as UTF-8
+  without BOM. When rewriting a file for normalization, preserve its content
+  otherwise and do not introduce a BOM.
 
 ## Commits
 
@@ -303,31 +329,25 @@ never require reading every helper page.
   product work into separate commits when practical; otherwise the mixed commit
   must not use `[ai] `. Do not count external AI task artifacts. Every other commit must not contain `[ai]`
   anywhere.
-- The `[ai] ` prefix marks the commit's scope, never its authorship. It does
-  not mean "authored by an AI": an AI-authored product fix takes a plain
-  subject, and a workflow-only commit takes the prefix no matter who wrote it.
-- For ordinary work not associated with an AI task, add a short plain-language body only when the subject can't carry it (what was done, not the technical how) — a line or two at most.
-- Never add a `Co-Authored-By:` line or any tool/assistant attribution trailer.
-- Never add `Autotask:`/attempt or other internal run markers. A commit owned by
-  an `ai-tdesktop` task has exactly three lines: the concise subject, a blank
-  line, and `Task: <task-id>`. Do not add a body. Keep rationale and
-  implementation notes out of the commit message; put a short durable note
-  under `tasks/<task-id>.md` only when useful. Do not copy commit hashes into
-  that note or any AI task artifact; the task id is the cross-repository link.
-- Never create backup branches or tags before a rebase, reorder, squash or any
-  other history rewrite. The branch reflog keeps the old tip; report its sha
-  as the undo path instead.
+- The prefix marks scope, never authorship: an AI-authored product fix takes
+  a plain subject, and a workflow-only commit takes the prefix whoever wrote
+  it.
+- Never create backup branches or tags before a rebase, reorder, squash or
+  other history rewrite: the branch reflog keeps the old tip, so report its
+  sha as the undo path.
 
 ## Local Storage Serialization
 
-Both app-level (`Core::Settings`) and session-level (`Main::SessionSettings`) use sequential binary serialization via `QDataStream`. Key rules:
+App-level `Core::Settings` and session-level `Main::SessionSettings` are
+serialized sequentially through `QDataStream`:
 
-- New fields must ALWAYS be appended at the **end** of the stream, never inserted in the middle
-- Reading new fields must be guarded with `!stream.atEnd()` and provide a meaningful default/fallback
-- Inserting in the middle breaks reading of data saved by older versions (the new read code consumes bytes that belong to subsequent fields)
-- For simple flags and values, prefer using the generic KV prefs facility (`writePref<Type>` / `readPref<Type>`) instead of adding to the binary stream -- this avoids serialization ordering issues entirely
-
----
+- Always append new fields at the **end** of the stream. A field inserted in
+  the middle breaks reading data saved by older versions: its read consumes
+  bytes that belong to the fields after it.
+- Guard the read of each new field with `!stream.atEnd()` and give it a
+  meaningful default.
+- For simple flags and values prefer the generic KV prefs facility
+  (`writePref<Type>` / `readPref<Type>`), which has no ordering problem.
 
 # Development Guidelines
 
@@ -350,453 +370,205 @@ The owner's rule, with examples and how each role applies it, is in
 
 ## Area maps
 
-`Telegram/SourceFiles/AGENTS.md` is the source atlas: every area of the
-tree with its paths and responsibility. A directory may also
-have its own `AGENTS.md`: the map of that area's modules, placement rules,
-invariants, and things to leave alone. Before adding code, read the atlas
-entry of the area you touch and the nearest map, and put new code where they
-say. A change that needs a different shape amends the map in the same task.
-How the atlas and maps are written and how changes are checked against them
-is in `.agents/skills/code-health/SKILL.md`.
+`Telegram/SourceFiles/AGENTS.md` is the source atlas: every area of the tree
+with its paths and responsibility. A directory may also have its own
+`AGENTS.md`: the map of that area's modules, placement rules, invariants and
+things to leave alone. Before adding code, read the atlas entry of the area
+you touch and the nearest map, and put new code where they say. A change that
+needs a different shape amends the map in the same task. How the atlas and
+maps are written and how changes are checked against them is in
+`.agents/skills/code-health/SKILL.md`.
 
 ## Coding Style
 
-**Comments:**
+Mechanical style and formatting rules (the empty line before a class's
+closing brace, operators leading continuation lines, if-with-initializer and
+others) are in `REVIEW.md`.
 
 A comment is one line; two or three only when the block opens with `// WHY:`. A commit may add two comment lines plus one such exception, and a trailing comment is a line too; only `} // namespace X` closers and `#endif // X` labels are free. Say why, never what. Hooks enforce it.
 
-Do not remove existing comments just to satisfy this rule. Preserve comments unless your change makes them incorrect or truly obsolete; when moving or refactoring code, move the useful comment with it. Inline comments that label positional arguments for generated or schema-driven APIs (for example TL/MTP constructors) are useful because the field names are not visible in the call itself.
+Do not remove existing comments to satisfy this rule: keep them unless your
+change makes them incorrect or truly obsolete, and move a useful comment with
+its code. Inline comments that label positional arguments of generated or
+schema-driven APIs (TL/MTP constructors) are useful, because the field names
+are not visible in the call.
 
-**Never cite line numbers** in comments, `README.md` files or other checked-in text. Name the function, member, constant or type, and its file when that helps: write `Runner::finish()` in `test_runner.cpp`, not `test_runner.cpp:NNN` or `:NNN-MMM`. Line numbers drift with every edit and nothing updates them. This covers submodule, Qt and other third-party sources too. Quoted log or crash text stays verbatim.
+**Never cite line numbers** in comments, `README.md` files or other
+checked-in text, for submodule, Qt and other third-party sources too: they
+drift with every edit. Name the function, member, constant or type, and its
+file when that helps: `Runner::finish()` in `test_runner.cpp`, not
+`test_runner.cpp:NNN`. Quoted log or crash text stays verbatim.
 
-```cpp
-// BAD - don't do this:
-// Get the user's name
-auto name = user->name();
-// Check if premium
-if (user->isPremium()) {
+**Never discard a result with a cast:** `static_cast<void>(...)` and
+`(void)expr` are banned; instead of silencing `[[nodiscard]]`, fix the
+design.
 
-// GOOD - no comments needed, code is self-explanatory:
-auto name = user->name();
-if (user->isPremium()) {
+**Prefer `auto`** (or `const auto`, `const auto &`) to explicit types:
+`auto title = tr::lng_settings_title(tr::now);`, not `QString title = ...`.
 
-// ACCEPTABLE - one line, and it carries a reason:
-_limit = kDefaultLimit; // the server rejects anything larger
+**`QString` literals** are `u"..."_q`, not `QStringLiteral("...")`.
 
-// ACCEPTABLE - longer, and it carries a reference URL:
-// The flag is ignored until the server rolls out the scheme
-// described at https://core.telegram.org/api/updates
-```
-
-**Style and formatting rules** are in `REVIEW.md` — see that file for empty-line-before-closing-brace, operator placement in multi-line expressions, if-with-initializer, and other mechanical style rules.
-
-**Never discard a result with a cast:** `static_cast<void>(...)` and `(void)expr` are banned; instead of silencing `[[nodiscard]]`, fix the design.
-
-**Use `auto` for type deduction:**
-
-Prefer `auto` (or `const auto`, `const auto &`) instead of explicit types:
-
-```cpp
-// Prefer this:
-auto currentTitle = tr::lng_settings_title(tr::now);
-auto nameProducer = GetNameProducer();
-
-// Instead of this:
-QString currentTitle = tr::lng_settings_title(tr::now);
-rpl::producer<QString> nameProducer = GetNameProducer();
-```
-
-**Use trailing return types only when the normal form is too long:**
-
-Prefer the normal return type form when the opening line fits comfortably, roughly around 77 characters or less:
-
-```cpp
-// GOOD:
-[[nodiscard]] TextWithEntities FlattenSummaryBlocks(
-	const std::vector<Block> &blocks);
-```
-
-Do not use one-line trailing return types, or put the trailing return type after `)` on the same line. If it fits on one line with trailing syntax, the normal form would be shorter and easier to read:
-
-```cpp
-// BAD:
-auto ComputeTitle() -> QString;
-
-// BAD:
-[[nodiscard]] auto FlattenSummaryBlocks(
-	const std::vector<Block> &blocks) -> TextWithEntities;
-```
-
-Use `auto` with a trailing return type only when the normal opening line
-`{attributes} {return-type} {class-name::}{function-name(}` would be too long, or would force the return type onto its own line. Put the arrow and return type on the next line so the return type remains easy to find:
+**Trailing return types only when the normal form is too long.** Keep the
+normal form while the opening line
+`{attributes} {return-type} {class-name::}{function-name(}` fits comfortably,
+in roughly 77 characters. Only when it would be too long, or would force the
+return type onto its own line, use `auto` and put the arrow and the return
+type on the next line. Never write a one-line trailing return type
+(`auto ComputeTitle() -> QString;`) or put it after `)` on the same line.
+This applies to declarations and definitions alike.
 
 ```cpp
 // BAD:
 not_null<HistoryView::Controls::ComposeAiButton*>
 HistoryView::Controls::SetupCaptionAiButton(SetupCaptionAiButtonArgs &&args);
-```
 
-```cpp
 // GOOD:
 auto HistoryView::Controls::SetupCaptionAiButton(
 		SetupCaptionAiButtonArgs &&args)
 -> not_null<HistoryView::Controls::ComposeAiButton*>;
 ```
 
-This applies to both declarations and definitions.
+**Platforms are Windows, macOS and all-other.** The all-other branch covers
+Linux, the BSD variants and more, and is almost always the one you want.
+Write it as `#if !defined Q_OS_WIN && !defined Q_OS_MAC` at compile time, or
+as `Platform::IsLinux()` at runtime, which despite its name means exactly
+that and not Linux alone. Never use `Q_OS_LINUX` in new code: it silently
+excludes FreeBSD and the other non-Linux Unix platforms. It is only for the
+rare path that is genuinely exactly Linux, as its existing uses in
+`core/sandbox.cpp` and `platform/linux/specific_linux.cpp` are; those stay.
 
-**Use `_q` for QString literals:**
+CMake `LINUX` is the same all-other branch:
+`cmake/validate_special_target.cmake` sets it in the final `else()` after
+checking `WIN32` and `APPLE`, so it means `NOT WIN32 AND NOT APPLE`, not
+exactly Linux. Write the three-way split as `if (WIN32)` / `elseif (APPLE)` /
+`else()`, and never add a fallback branch after `if (LINUX)`: no platforms
+remain for it.
 
-Prefer the project literal `u"..."_q` instead of the verbose `QStringLiteral("...")` macro when creating `QString` values:
-
-```cpp
-// Prefer this:
-auto text = u"Settings"_q;
-
-// Instead of this:
-auto text = QStringLiteral("Settings");
-```
-
-**Never use `Q_OS_LINUX` for platform checks in new code:**
-
-Telegram Desktop distinguishes at most three platforms: Windows / macOS / all-other. The "all-other" branch covers Linux, the BSD variants and more — and this is almost always the branch you want. `Q_OS_LINUX` narrows it to Linux alone, silently excluding the non-Linux Unix platforms, which is almost never intended. For the all-other branch use `!defined Q_OS_WIN && !defined Q_OS_MAC` at compile time, or its runtime equivalent `Platform::IsLinux()` — which, despite the name, means exactly `!defined Q_OS_WIN && !defined Q_OS_MAC` ("everything except Windows and macOS"), not Linux specifically:
-
-```cpp
-// BAD - excludes FreeBSD and other non-Linux Unix:
-#ifdef Q_OS_LINUX
-UnixSpecificCode();
-#endif // Q_OS_LINUX
-
-// GOOD - the all-other branch, compile time:
-#if !defined Q_OS_WIN && !defined Q_OS_MAC
-UnixSpecificCode();
-#endif // !Q_OS_WIN && !Q_OS_MAC
-
-// GOOD - the all-other branch, runtime (same meaning, NOT Linux-only):
-if (Platform::IsLinux()) {
-	UnixSpecificCode();
-}
-```
-
-`Q_OS_LINUX` is only for the rare case where you genuinely want exactly Linux and not the other Unix-like systems — usually you don't. The few existing uses (`Telegram/SourceFiles/core/sandbox.cpp`, `Telegram/SourceFiles/platform/linux/specific_linux.cpp`) are such genuinely Linux-only code paths and stay as-is.
-
-**Treat CMake `LINUX` as the all-other platform:**
-
-In this project, `cmake/validate_special_target.cmake` sets `LINUX` in the
-final `else()` after checking `WIN32` and `APPLE`. It therefore means
-`NOT WIN32 AND NOT APPLE`, including non-Linux Unix platforms; it does not
-mean exactly Linux. For the usual three-way platform split, write:
-
-```cmake
-if (WIN32)
-    set(platform_source platform/win.cpp)
-elseif (APPLE)
-    set(platform_source platform/mac.mm)
-else()
-    set(platform_source platform/linux.cpp)
-endif()
-target_sources(my_target PRIVATE ${platform_source})
-```
-
-Do not add a separate fallback branch after `if (LINUX)` as though `LINUX`
-were one platform among several remaining platforms. There are no remaining
-platforms in this project's CMake platform model.
-
-**Prefer cppgir wrappers over the GLib C API:**
-
-When implementing all-other-platform code with GLib, GObject, or GIO, use the
-generated cppgir C++ bindings under `gi::repository` as much as possible.
-Prefer their `GLib`, `GObject`, and `Gio` types, ownership handling, results,
-and callbacks over raw `g_*`, `g_object_*`, and `g_io_*` APIs. Use the C API
-only when cppgir does not expose the required functionality or at a narrow
-interop boundary that genuinely requires raw GLib types, and keep that raw
-API surface as small as possible.
-
-**Generate typed D-Bus bindings from introspection XML:**
-
-For a D-Bus interface known at build time, prefer the CMake `generate_dbus`
-function from `cmake/external/glib/generate_dbus.cmake` over handwritten
-`GDBusProxy` calls, stringly typed method and signal names, or manually
-maintained C wrappers. Its signature is:
-
-```cmake
-generate_dbus(
-    target_name
-    interface_prefix
-    namespace
-    interface_file)
-```
-
-`target_name` is the existing target that will use the bindings,
-`interface_prefix` is the common D-Bus interface prefix passed to
-`gdbus-codegen`, `namespace` names the generated API, and `interface_file` is
-the D-Bus introspection XML file. Include the helper and call it inside the
-all-other-platform branch:
-
-```cmake
-include(${cmake_helpers_loc}/external/glib/generate_dbus.cmake)
-generate_dbus(
-    my_target
-    org.example.
-    Example
-    ${src_loc}/platform/linux/org.example.Service.xml)
-```
-
-The helper runs `gdbus-codegen`, generates proxy, skeleton, and object-manager
-types, produces GIR metadata, wraps that metadata with cppgir, and links the
-result into `target_name`. Consume the resulting typed API from
-`gi::repository::Example` (using the namespace argument from the example);
-do not edit or separately list files under the build `gen` directory. Use
-generic GLib D-Bus calls only when the interface is genuinely dynamic or
-cannot be represented by suitable introspection XML.
+**All-other-platform GLib code uses cppgir.** For GLib, GObject and GIO,
+prefer the generated C++ bindings under `gi::repository` to the raw `g_*`,
+`g_object_*` and `g_io_*` C APIs, and give a D-Bus interface known at build
+time typed bindings generated by `generate_dbus` instead of handwritten
+`GDBusProxy` calls or stringly typed method and signal names. Read
+`.agents/shared/glib-dbus.md` before writing either.
 
 ## API Usage
 
-### API Schema Files
-
-API definitions use [TL Language](https://core.telegram.org/mtproto/TL):
-
-1. **`Telegram/SourceFiles/mtproto/scheme/mtproto.tl`** - MTProto protocol (encryption, auth, etc.)
-2. **`Telegram/SourceFiles/mtproto/scheme/api.tl`** - Telegram API (messages, users, chats, etc.)
-
-`api.tl` comes from the in-development scheme endpoint:
-
-- To refresh it, use the `update-scheme` skill (`.agents/skills/update-scheme/SKILL.md`).
-- To move the `layerN` branches onto a new base and the project branches with them, use the `update-layer` skill (`.agents/skills/update-layer/SKILL.md`).
-
-### Making API Requests
-
-Standard pattern using `api()`, generated `MTP...` types, and callbacks:
+The schemes are [TL](https://core.telegram.org/mtproto/TL) files in
+`Telegram/SourceFiles/mtproto/scheme/`: `mtproto.tl` (the MTProto protocol)
+and `api.tl` (the Telegram API). Always take method signatures and return
+types from `api.tl`. It comes from the in-development scheme endpoint:
+refresh it with the `update-scheme` skill, and move the `layerN` branches
+onto a new base, and the project branches with them, with the `update-layer`
+skill (`.agents/skills/<name>/SKILL.md`).
 
 ```cpp
 api().request(MTPnamespace_MethodName(
-    MTP_flags(flags_value),
-    MTP_inputPeer(peer),
-    MTP_string(messageText),
-    MTP_long(randomId),
-    MTP_vector<MTPMessageEntity>()
+	MTP_flags(flags),
+	MTP_inputPeer(peer),
+	MTP_string(text),
+	MTP_vector<MTPMessageEntity>()
 )).done([=](const MTPResponseType &result) {
-    // Handle successful response
-
-    // Multiple constructors - use .match() or check type:
-    result.match([&](const MTPDuser &data) {
-        // use data.vfirst_name().v
-    }, [&](const MTPDuserEmpty &data) {
-        // handle empty user
-    });
-
-    // Single constructor - use .data() shortcut:
-    const auto &data = result.data();
-    // use data.vmessages().v
-
+	result.match([&](const MTPDuser &data) {
+		// data.vfirst_name().v
+	}, [&](const MTPDuserEmpty &data) {
+	});
 }).fail([=](const MTP::Error &error) {
-    // Handle API error
-    if (error.type() == u"FLOOD_WAIT_X"_q) {
-        // Handle flood wait
-    }
-}).handleFloodErrors().send();
+}).send();
 ```
 
-**Key points:**
-- Always refer to `api.tl` for method signatures and return types
-- Use generated `MTP...` types for parameters (`MTP_int`, `MTP_string`, etc.)
-- For multiple constructors, use `.match()` or check `.type()` against `mtpc_` constants then call `.c_constructorName()`:
-  ```cpp
-  // Using match:
-  result.match([&](const MTPDuser &data) { ... }, [&](const MTPDuserEmpty &data) { ... });
-  // Or explicit type check:
-  if (result.type() == mtpc_user) {
-      const auto &data = result.c_user(); // asserts on type mismatch
-  }
-  ```
-- For single constructors, use `.data()` shortcut
-- Include `.handleFloodErrors()` before `.send()` in rare cases where you want special case flood error handling
-- Silently ignore HTTP 406 errors in UI: the server uses 406 to mean "show nothing to the user". Guard toasts with `MTP::IgnoreError(error)` or use `MTP::ShowErrorFallback(show, error)` (both in `mtproto/mtproto_response.h`) which shows `error.type()` as a toast unless the error should be ignored.
+- A result with a single constructor is read through `result.data()`. Instead
+  of `.match()` you can check `result.type() == mtpc_user` and then call
+  `result.c_user()`, which asserts on a type mismatch.
+- To handle flood errors yourself, which is rare, add `.handleFloodErrors()`
+  before `.send()` and test `MTP::IsFloodError(error)` in `.fail()`.
+- HTTP 406 means "show nothing to the user": silently ignore it in UI. Guard
+  toasts with `MTP::IgnoreError(error)`, or use
+  `MTP::ShowErrorFallback(show, error)`, which shows `error.type()` as a toast
+  unless the error should be ignored (both in `mtproto/mtproto_response.h`).
 
 ### API Request Callback Lifetime
 
-`api().request(...)` callbacks are owned by the session, not by whatever created
-them. A `.done()` / `.fail()` handler stays alive for the whole session lifetime,
-so a handler that captured a widget, a box, a controller, or any shorter-lived
+`api().request(...)` callbacks are owned by the session, not by whatever
+created them: a `.done()` / `.fail()` handler lives as long as the session,
+so one that captured a widget, a box, a controller or other shorter-lived
 state still runs after that state is gone. A plain `[=]` capture warns about
-nothing, which makes this one of the easiest ways to write a use-after-free here.
-
-Capturing only plain values or session-owned objects is fine. When anything
+nothing, which makes this one of the easiest use-after-frees to write here.
+Capturing only plain values or session-owned objects is fine; when anything
 captured can die before the session does, pick one of three:
 
-**1. Guard the callback with `crl::guard`.** The request is always sent; the
-handler is skipped when the context is gone. Use when the call itself must reach
-the server and only the local reaction is optional.
-
-```cpp
-api().request(MTPmethod(
-	...
-)).done(crl::guard(this, [=](const MTPResult &result) {
-	// runs only while `this` is still alive
-})).send();
-```
-
-Accepted guards, in rough order of how often they are used: a raw pointer or
-`not_null` to any `QObject`-derived type — widgets, boxes, controllers — where the
-`QPointer` is created on the spot, so passing `this` is the normal case; a raw
-pointer or `not_null` to a `base::has_weak_ptr` type; `QPointer`, `QWeakPointer`,
-`QSharedPointer`; `base::weak_ptr`, `base::weak_qptr`; `std::weak_ptr`,
-`std::shared_ptr`; and `base::binary_guard`.
-
-**2. Remember the `mtpRequestId` and cancel it.** Cancel when the result stops
-being relevant, and in the destructor. The request may never reach the server —
-if it is still queued when cancelled, or connectivity dies first, it is simply
-dropped — so never use this when the call itself has to happen.
-
-```cpp
-_requestId = api().request(MTPmethod(
-	...
-)).done([=](const MTPResult &result) {
-	_requestId = 0;
-	...
-}).send();
-
-// when the result is no longer relevant, and in the destructor:
-api().request(base::take(_requestId)).cancel();
-```
-
-**3. Own an `MTP::Sender`.** Its destructor cancels everything it sent that is
-still in flight, so request lifetime follows the owner with no bookkeeping. Same
-delivery caveat as (2). Prefer this for a widget, box, or controller that issues
-more than a request or two.
-
-```cpp
-// header
-	MTP::Sender _api;
-
-// constructor initializer list
-, _api(&session->mtp())
-
-// requests sent through it die with the owner
-_api.request(MTPmethod(
-	...
-)).done([=](const MTPResult &result) {
-	...
-}).send();
-```
-
-Choosing between them: if the server must see the request, use (1). If it only
-matters while its owner is alive, use (3) — or (2) when a single request does not
-justify a `Sender` member.
+1. **Guard the callback with `crl::guard`** when the server must see the
+   request and only the local reaction is optional. The request is always
+   sent; the handler is skipped once the context is gone:
+   `.done(crl::guard(this, [=](const MTPResult &result) { ... }))`. Accepted
+   guards: a raw pointer or `not_null` to any `QObject`-derived type
+   (widgets, boxes, controllers; passing `this` is the normal case) or to a
+   `base::has_weak_ptr` type; `QPointer`, `QWeakPointer`, `QSharedPointer`;
+   `base::weak_ptr`, `base::weak_qptr`; `std::weak_ptr`, `std::shared_ptr`;
+   and `base::binary_guard`.
+2. **Remember the `mtpRequestId` and cancel it** when the result stops being
+   relevant and in the destructor: keep what `.send()` returns in
+   `_requestId`, reset it with `_requestId = 0;` in the handlers, and cancel
+   with `api().request(base::take(_requestId)).cancel();`. A request
+   cancelled while still queued, or caught by a connectivity loss, is dropped
+   and may never reach the server, so never use this when the call itself has
+   to happen.
+3. **Own an `MTP::Sender`**: a member `MTP::Sender _api;` initialized as
+   `_api(&session->mtp())`, with requests sent as `_api.request(...)`. Its
+   destructor cancels everything it sent that is still in flight, under the
+   delivery caveat of (2). Use it when a request only matters while its owner
+   is alive, and prefer it to (2) unless a single request does not justify
+   the member.
 
 ## UI Styling
 
-### Style Files
-
-UI styles are defined in `.style` files using custom syntax:
+UI styles are defined in `.style` files, each generating a
+`styles/style_<name>.h` header whose values are read as `st::name.field`:
 
 ```style
 using "ui/basic.style";
-using "ui/widgets/widgets.style";
 
 MyButtonStyle {
-    textPadding: margins;
-    icon: icon;
-    height: pixels;
+	textPadding: margins;
+	icon: icon;
+	height: pixels;
 }
-
 defaultButton: MyButtonStyle {
-    textPadding: margins(10px, 15px, 10px, 15px);
-    icon: icon{{ "gui/icons/search", iconColor }};
-    height: 30px;
+	textPadding: margins(10px, 15px, 10px, 15px);
+	icon: icon{{ "gui/icons/search", iconColor }};
+	height: 30px;
 }
-
 primaryButton: MyButtonStyle(defaultButton) {
-    icon: icon{{ "gui/icons/check", iconColor }};
+	icon: icon{{ "gui/icons/check", iconColor }};
 }
 ```
 
-**Built-in types:**
-- `int` - Integer numbers (e.g., `maxLines: 3;`)
-- `bool` - Boolean values (e.g., `useShadow: true;`)
-- `pixels` - Pixel values with `px` suffix (e.g., `10px`)
-- `color` - Named colors from `ui/colors.palette`
-- `icon` - Inline icon definition: `icon{{ "path/stem", color }}`
-- `margins` - Four values: `margins(left, top, right, bottom)`
-- `size` - Two values: `size(width, height)`
-- `point` - Two values: `point(x, y)`
-- `align` - Alignment: `align(center)`, `align(left)`
-- `font` - Font: `font(14px semibold)`
-- `double` - Floating point
-
-**Multi-part icons** (layers drawn bottom-up):
-```style
-myComplexIcon: icon{
-  { "gui/icons/background", iconBgColor },
-  { "gui/icons/foreground", iconFgColor }
-};
-```
-
-**Borders** are typically separate fields, not a single property:
-```style
-chatInput {
-  border: 1px;                       // width
-  borderFg: defaultInputFieldBorder; // color
-}
-```
-
-**Never hardcode sizes in code:**
-
-The app supports different interface scale options. Style `px` values are automatically scaled at runtime, but raw integer constants in code are not. Never use hardcoded numbers for margins, paddings, spacing, sizes, coordinates, or any other dimensional values. Always define them in `.style` files and reference via `st::`.
-
-```cpp
-// BAD - breaks at non-100% interface scale:
-p.drawText(10, 20, text);
-widget->setFixedHeight(48);
-auto margin = 8;
-auto iconSize = QSize(24, 24);
-
-// GOOD - define in .style file and reference:
-p.drawText(st::myWidgetTextLeft, st::myWidgetTextTop, text);
-widget->setFixedHeight(st::myWidgetHeight);
-auto margin = st::myWidgetMargin;
-auto iconSize = st::myWidgetIconSize;
-```
-
-**Duration constants**: Animation durations should NOT go in `.style` files, this is a legacy approach. Prefer `constexpr auto kName = crl::time(N)` in an anonymous namespace in the relevant `.cpp` file.
-
-### Usage in Code
-
-```cpp
-#include "styles/style_widgets.h"
-
-// Access style members
-int height = st::primaryButton.height;
-const style::icon &icon = st::primaryButton.icon;
-style::margins padding = st::primaryButton.textPadding;
-
-// Use in painting
-void MyWidget::paintEvent(QPaintEvent *e) {
-    Painter p(this);
-    p.fillRect(rect(), st::chatInput.backgroundColor);
-}
-```
+- Built-in types: `int`, `bool`, `double`, `pixels` (`10px`), `color` (a name
+  from `ui/colors.palette`), `icon`, `margins(left, top, right, bottom)`,
+  `size(width, height)`, `point(x, y)`, `align(center)` and
+  `font(14px semibold)`.
+- A multi-part icon lists its layers bottom-up:
+  `icon{ { "gui/icons/background", bgColor }, { "gui/icons/foreground", fgColor } }`.
+- Borders are typically separate fields: `border: 1px;` for the width and
+  `borderFg: defaultInputFieldBorder;` for the color.
+- **Never hardcode sizes in code.** The app supports several interface
+  scales: style `px` values are scaled at runtime, raw integers in code are
+  not. Define every margin, padding, spacing, size, coordinate or other
+  dimension in a `.style` file and use it through `st::`, as in
+  `widget->setFixedHeight(st::myWidgetHeight)`, never `setFixedHeight(48)`.
+- Animation durations do not go in `.style` files, which is a legacy
+  approach: prefer `constexpr auto kName = crl::time(N);` in an anonymous
+  namespace of the relevant `.cpp` file.
 
 ## Input Method Hints
 
-A field for typed content tells the input method what it is for: call `setInputMethodHints` right after creating it (`Ui::InputField` forwards the hints to its inner editor; `Ui::MaskedInputField` subclasses set them in the constructor). Combinations already used in the code:
-
-- URL: `Qt::ImhUrlCharactersOnly | Qt::ImhNoAutoUppercase | Qt::ImhNoPredictiveText`
-- E-mail: `Qt::ImhEmailCharactersOnly | Qt::ImhNoAutoUppercase | Qt::ImhNoPredictiveText`
-- Phone: `Qt::ImhDialableCharactersOnly | Qt::ImhNoPredictiveText`
-- Digits only (codes, date and time parts): `Qt::ImhDigitsOnly | Qt::ImhNoPredictiveText`
-- Numbers with separators (amounts, timestamps): `Qt::ImhFormattedNumbersOnly | Qt::ImhNoPredictiveText`
-- Latin identifiers (usernames, file extensions, keys): `Qt::ImhLatinOnly | Qt::ImhNoAutoUppercase | Qt::ImhNoPredictiveText`
-- Add `Qt::ImhSensitiveData` to one-time codes and to secrets shown in clear text, such as recovery phrase words
-- Free text (names, titles, comments, search) gets no hints; `Ui::PasswordInput` sets its own
-
-Prefer the hint that says what the field is for, as long as it works or at least doesn't conflict with what works. To see what works, check every consumer on every platform tdesktop ships at the Qt version in use: the Qt platform plugins (windows, cocoa, xcb, wayland) and the input context plugins, including the bundled ones (fcitx5-qt). If the semantic hint conflicts, pick what works. Hints don't filter input: the field still drops unwanted characters itself.
-
-As of 2026-10-20, `Qt::ImhDate` and `Qt::ImhTime` do nothing anywhere tdesktop runs. Qt on Wayland sends them as the date/time content purpose, but no Wayland on-screen keyboard implements those purposes (Qt Virtual Keyboard, which Plasma Keyboard is built on, GNOME Shell, Squeekboard). Qt reads them on none of tdesktop's other platforms (Windows, macOS, X11), and neither does the bundled fcitx5-qt. Used instead of the digit hints, they lose the digit layouts, so date and time fields use the digit hints above.
+A field for typed content tells the input method what it is for: call
+`setInputMethodHints` right after creating it, with the combination that
+`.agents/shared/input-method-hints.md` lists for its content (URL, e-mail,
+phone, digits, formatted numbers, Latin identifiers, secrets). Free text
+(names, titles, comments, search) gets no hints. Read that file before
+choosing a hint it does not list: some, such as `Qt::ImhDate`, do nothing.
 
 ## Localization
-
-### String Definitions
 
 Strings are defined in `Telegram/Resources/langs/lang.strings`:
 
@@ -807,160 +579,111 @@ Strings are defined in `Telegram/Resources/langs/lang.strings`:
 "lng_files_selected#other" = "{count} files selected";
 ```
 
-### Usage in Code
-
-**Immediate (current value):**
-
 ```cpp
-auto currentTitle = tr::lng_settings_title(tr::now);
+// Immediate QString - tr::now first, then lt_tag_name, value pairs:
+auto title = tr::lng_settings_title(tr::now);
+auto text = tr::lng_confirm_delete_item(tr::now, lt_item_name, itemName);
+auto files = tr::lng_files_selected(tr::now, lt_count, count);
 
-auto currentConfirmation = tr::lng_confirm_delete_item(
-    tr::now,
-    lt_item_name, currentItemName);
-
-auto filesText = tr::lng_files_selected(tr::now, lt_count, count);
-```
-
-**Reactive (rpl::producer):**
-
-```cpp
+// Reactive rpl::producer<QString> - no tr::now, producers moved in:
 auto titleProducer = tr::lng_settings_title();
-
-auto confirmationProducer = tr::lng_confirm_delete_item(
-    lt_item_name,
-    std::move(itemNameProducer));
-
-auto filesTextProducer = tr::lng_files_selected(
-    lt_count,
-    countProducer | tr::to_count());
+auto textProducer = tr::lng_confirm_delete_item(
+	lt_item_name,
+	std::move(itemNameProducer));
+auto filesProducer = tr::lng_files_selected(
+	lt_count,
+	countProducer | tr::to_count());
 ```
 
-**Key points:**
-- Pass `tr::now` as first argument for immediate `QString`
-- Omit `tr::now` for reactive `rpl::producer<QString>`
-- Placeholders use `lt_tag_name, value` pattern
-- For `{count}`: immediate uses `int`, reactive uses `rpl::producer<float64>` with `| tr::to_count()`
-- Every plural form, `#one` included, keeps `{count}`: many languages put more than 1 into their "one" category (Russian: 21, 31, ...), so a `#one` phrase written for exactly 1 is wrong for them. When exactly 1 deserves different wording, add a separate non-plural key and pick it in code, so every language gets that special case
-- Move producers with `std::move` when passing to placeholders
-- Rich text projectors — these `tr::` helpers serve double duty: as the **last argument** (projector) they set the return type to `TextWithEntities`, and as **placeholder values** they wrap individual substitutions in formatting. Always prefer them over `Ui::Text::Bold()`, `Ui::Text::RichLangValue`, etc. — see REVIEW.md for the full mapping.
-  - `tr::marked` — basic projection, converts `QString` to `TextWithEntities`
-  - `tr::rich` — interprets `**bold**`/`__italic__` markup in the string
-  - `tr::bold`, `tr::italic`, `tr::underline` — wrap text in that formatting
-  - `tr::link` — wrap as a clickable link
-  - `tr::url(u"https://..."_q)` — returns a projection that converts text to a link pointing to the given URL; can be passed to `rpl::map` or directly to a `tr::lng_...` call
-  ```cpp
-  // As last argument (projector):
-  auto title = tr::lng_export_progress_title(tr::now, tr::bold);
-  auto text = tr::lng_proxy_incorrect_secret(tr::now, tr::rich);
-  // As placeholder value wrapper + projector:
-  auto desc = tr::lng_some_key(
-      tr::now,
-      lt_name,
-      tr::bold(userName),
-      lt_group,
-      tr::bold(groupName),
-      tr::rich);
-  // Nested tr::lng as placeholder:
-  auto linked = tr::lng_settings_birthday_contacts(
-      lt_link,
-      tr::lng_settings_birthday_contacts_link(tr::url(link)),
-      tr::marked);
-  ```
+- `{count}` takes an `int` in the immediate form and an
+  `rpl::producer<float64>`, made with `| tr::to_count()`, in the reactive one.
+- Every plural form, `#one` included, keeps `{count}`: many languages put
+  more than 1 into their "one" category (Russian: 21, 31, ...), so a `#one`
+  phrase written for exactly 1 is wrong for them. When exactly 1 deserves
+  different wording, add a separate non-plural key and pick it in code, so
+  every language gets that special case.
+- Rich text: the `tr::` helpers work both as the **last argument**, a
+  projector that makes the result `TextWithEntities`, and as wrappers of
+  individual **placeholder values**. Always prefer them to `Ui::Text::Bold()`,
+  `Ui::Text::RichLangValue` and the like; `REVIEW.md` has the full mapping.
+  `tr::marked` converts `QString` to `TextWithEntities`; `tr::rich`
+  interprets `**bold**` / `__italic__` markup in the string; `tr::bold`,
+  `tr::italic` and `tr::underline` wrap text in that formatting; `tr::link`
+  wraps it as a clickable link; `tr::url(u"https://..."_q)` returns a
+  projection that turns text into a link to that URL, to pass to `rpl::map`
+  or directly to a `tr::lng_...` call.
+
+```cpp
+auto title = tr::lng_export_progress_title(tr::now, tr::bold);
+auto description = tr::lng_some_key(
+	tr::now,
+	lt_name,
+	tr::bold(userName),
+	tr::rich);
+auto linked = tr::lng_settings_birthday_contacts(
+	lt_link,
+	tr::lng_settings_birthday_contacts_link(tr::url(link)),
+	tr::marked);
+```
 
 ## RPL (Reactive Programming Library)
 
-### Core Concepts
-
-**Producers** represent streams of values over time:
-
-```cpp
-auto intProducer = rpl::single(123);  // Emits single value
-auto lifetime = rpl::lifetime();       // Manages subscription lifetime
-```
-
-### Starting Pipelines
+An `rpl::producer<Type, Error = rpl::no_error>` is a stream of values over
+time, and an `rpl::lifetime` owns subscriptions to it.
 
 ```cpp
 std::move(counter) | rpl::on_next([=](int value) {
-    qDebug() << "Received: " << value;
 }, lifetime);
 
-// Without lifetime parameter - MUST store returned lifetime:
-auto subscriptionLifetime = std::move(counter) | rpl::on_next([=](int value) {
-    // process value
-});
-```
-
-### Transforming Producers
-
-```cpp
-auto strings = std::move(ints) | rpl::map([](int value) {
-    return QString::number(value * 2);
+// Without the lifetime argument the returned lifetime MUST be stored:
+auto subscription = std::move(counter) | rpl::on_next([=](int value) {
 });
 
-auto evenInts = std::move(ints) | rpl::filter([](int value) {
-    return (value % 2 == 0);
-});
-```
-
-### Combining Producers
-
-**`rpl::combine`** - combines latest values (lambdas receive unpacked arguments):
-
-```cpp
-auto combined = rpl::combine(countProducer, textProducer);
-
-std::move(combined) | rpl::on_next([=](int count, const QString &text) {
-    qDebug() << "Count=" << count << ", Text=" << text;
+// rpl::combine - the latest value of each, unpacked into the arguments:
+rpl::combine(
+	std::move(countProducer),
+	std::move(textProducer)
+) | rpl::on_next([=](int count, const QString &text) {
 }, lifetime);
 ```
 
-**`rpl::merge`** - merges producers of same type:
-
-```cpp
-auto merged = rpl::merge(sourceA, sourceB);
-
-std::move(merged) | rpl::on_next([=](QString &&value) {
-    qDebug() << "Merged value: " << value;
-}, lifetime);
-```
-
-**Other pipeline starters** — besides `rpl::on_next`, there are:
-- `rpl::on_error([=](Error &&e) { ... }, lifetime)` — handle errors
-- `rpl::on_done([=] { ... }, lifetime)` — handle stream completion
-- `rpl::on_next_error_done(nextCb, errorCb, doneCb, lifetime)` — handle all three
-
-The `Error` template parameter defaults to `rpl::no_error`: `rpl::producer<Type, Error = no_error>`.
-
-**Key points:**
-- Explicitly `std::move` producers when starting pipelines
-- Pass `rpl::lifetime` to `on_...` methods or store returned lifetime
-- Use `rpl::duplicate(producer)` to reuse a producer multiple times
-- Combined producers automatically unpack tuples in lambdas (works with `rpl::map`, `rpl::filter`, and `rpl::on_next`)
+- `rpl::single(value)` emits one value; `rpl::map` and `rpl::filter`
+  transform a producer; `rpl::merge(std::move(sourceA), std::move(sourceB))`
+  merges producers of the same type.
+- Besides `rpl::on_next`, a pipeline starts with
+  `rpl::on_error([=](Error &&e) { ... }, lifetime)`,
+  `rpl::on_done([=] { ... }, lifetime)` or
+  `rpl::on_next_error_done(nextCb, errorCb, doneCb, lifetime)`. Pass each a
+  lifetime or store the one it returns.
+- Explicitly `std::move` producers into pipelines; use
+  `rpl::duplicate(producer)` to use one more than once.
+- Combined values are unpacked into lambda arguments by `rpl::map` and
+  `rpl::filter` as well as by `rpl::on_next`.
 
 ### Per-subscription state
 
-`rpl::on_next` stores the handler by value. Each emission invokes a *copy* of that stored handler, so a nested emit does not re-enter the running callable. Writes a `mutable` lambda makes to its own captures land on the copy and are discarded, so they never become per-subscription state.
+`rpl::on_next` stores the handler by value. Each emission invokes a *copy* of
+that stored handler, so a nested emit does not re-enter the running callable.
+Writes a `mutable` lambda makes to its own captures land on the copy and are
+discarded, so they never become per-subscription state.
 
 ```cpp
 // BAD - compiles, runs, and grew is just value > 0 every time:
 events | rpl::on_next([last = 0](int value) mutable {
-    const auto grew = (value > last);
-    last = value;
-    if (grew) {
-        // ...
-    }
+	const auto grew = (value > last);
+	last = value;
 }, lifetime);
 
 // GOOD - state lives beside the handler:
 const auto last = lifetime.make_state<int>(0);
 events | rpl::on_next([=](int value) {
-    const auto grew = (value > *last);
-    *last = value;
-    if (grew) {
-        // ...
-    }
+	const auto grew = (value > *last);
+	*last = value;
 }, lifetime);
 ```
 
-Keep per-subscription state in `lifetime.make_state<T>()`, behind a `shared_ptr`, or on the object that owns the subscription. A `mutable` lambda that is one-shot — `rpl::take(1)`, a self-destroying subscription, a `crl::on_main` or `crl::async` callback, a `done` or `error` callback — is not this trap.
+Keep per-subscription state in `lifetime.make_state<T>()`, behind a
+`shared_ptr`, or on the object that owns the subscription. A `mutable` lambda
+that is one-shot (`rpl::take(1)`, a self-destroying subscription, a
+`crl::on_main` or `crl::async` callback, a `done` or `error` callback) is not
+this trap.

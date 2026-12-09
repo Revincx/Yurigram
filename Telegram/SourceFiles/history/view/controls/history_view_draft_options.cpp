@@ -42,7 +42,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/toast/toast.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/discrete_sliders.h"
-#include "ui/painter.h"
 #include "ui/ui_utility.h"
 #include "ui/vertical_list.h"
 #include "window/themes/window_theme.h"
@@ -56,6 +55,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_menu_icons.h"
 #include "styles/style_settings.h"
 
+#include <QtGui/QPainter>
 #include <QtGui/QPainterPath>
 #include <QtWidgets/QApplication>
 #include <QtWidgets/QWidget>
@@ -245,6 +245,9 @@ PreviewWrap::PreviewWrap(
 	) | rpl::on_next([=] {
 		update();
 	}, lifetime());
+
+	session->downloaderTaskFinished(
+	) | rpl::on_next([=] { update(); }, lifetime());
 
 	session->data().viewResizeRequest(
 	) | rpl::on_next([=](not_null<Element*> view) {
@@ -553,7 +556,7 @@ void PreviewWrap::highlightUsedLink(
 }
 
 void PreviewWrap::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 
 	auto y = _position.y();
 	p.save();

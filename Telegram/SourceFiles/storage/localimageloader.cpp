@@ -957,7 +957,9 @@ void FileLoadTask::process(ProcessArgs &&args) {
 			}
 		}
 	}
-	_result->filesize = std::min(filesize, qint64(UINT_MAX));
+	_result->filesize = std::min(
+		filesize,
+		qint64(std::numeric_limits<uint32>::max()));
 
 	if (!filesize || filesize > kFileSizePremiumLimit) {
 		return;

@@ -7,7 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
-#include "settings/settings_type.h"
+#include "core/deep_links/deep_links_preview.h"
 
 namespace Window {
 class SessionController;
@@ -27,17 +27,18 @@ struct Context {
 	QString section;
 	QString path;
 	QMap<QString, QString> params;
+	PreviewHandlers preview;
 };
 
 using Handler = Fn<Result(const Context&)>;
 
 struct SettingsSection {
-	Settings::Type sectionId;
+	::Settings::Type sectionId;
 	Handler chatHandler;
 };
 
 struct SettingsControl {
-	Settings::Type sectionId;
+	::Settings::Type sectionId;
 	QString controlId;
 	Handler valueHandler;
 	Handler chatHandler;

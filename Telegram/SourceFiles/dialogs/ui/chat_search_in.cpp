@@ -44,7 +44,7 @@ protected:
 	int contentHeight() const override;
 
 private:
-	void paint(Painter &p);
+	void paint(QPainter &p);
 
 	void resolveMinWidth();
 	void refreshDimensions();
@@ -267,7 +267,7 @@ Action::Action(
 
 	paintRequest(
 	) | rpl::on_next([=] {
-		Painter p(this);
+		auto p = QPainter(this);
 		paint(p);
 	}, lifetime());
 
@@ -289,7 +289,7 @@ void Action::resolveMinWidth() {
 	setMinWidth(maxWidth);
 }
 
-void Action::paint(Painter &p) {
+void Action::paint(QPainter &p) {
 	const auto enabled = isEnabled();
 	const auto selected = isSelected();
 	if (selected && _st.itemBgOver->c.alpha() < 255) {
@@ -606,14 +606,15 @@ void ChatSearchIn::refreshMessageTypesMenu() {
 }
 
 void ChatSearchIn::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 	const auto top = QRect(0, 0, width(), st::searchedBarHeight);
 	p.fillRect(top, st::searchedBarBg);
 	p.fillRect(rect().translated(0, st::searchedBarHeight), st::dialogsBg);
 
 	p.setFont(st::searchedBarFont);
 	p.setPen(st::searchedBarFg);
-	p.drawTextLeft(
+	Ui::DrawTextLeft(
+		p,
 		st::searchedBarPosition.x(),
 		st::searchedBarPosition.y(),
 		width(),

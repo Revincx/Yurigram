@@ -819,6 +819,9 @@ ItemPreview Media::toGroupPreview(
 	auto counts = AlbumCounts();
 	auto manyCaptions = false;
 	for (const auto &item : items) {
+		if (!item->computeUnavailableReason().isEmpty()) {
+			continue;
+		}
 		if (const auto media = item->media()) {
 			if (media->photo()) {
 				counts.photos++;

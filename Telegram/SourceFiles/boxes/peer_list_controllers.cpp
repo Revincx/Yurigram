@@ -40,6 +40,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "settings/settings_common.h"
 #include "ui/boxes/confirm_box.h"
 #include "ui/effects/outline_segments.h"
+#include "ui/effects/ripple_animation.h"
 #include "ui/effects/round_checkbox.h"
 #include "ui/text/text_utilities.h"
 #include "ui/widgets/menu/menu_add_action_callback_factory.h"
@@ -49,6 +50,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/wrap/padding_wrap.h"
 #include "ui/wrap/slide_wrap.h"
 #include "ui/painter.h"
+#include "ui/rect.h"
 #include "ui/ui_utility.h"
 #include "window/window_separate_id.h"
 #include "window/window_session_controller.h" // showPeerHistory()
@@ -56,6 +58,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_boxes.h"
 #include "styles/style_chat_helpers.h"
 #include "styles/style_dialogs.h"
+#include "styles/style_info.h"
 #include "styles/style_menu_icons.h"
 #include "styles/style_premium.h"
 
@@ -189,7 +192,7 @@ QMargins PeerListRowWithLink::rightActionMargins() const {
 }
 
 void PeerListRowWithLink::rightActionPaint(
-		Painter &p,
+		QPainter &p,
 		int x,
 		int y,
 		int outerWidth,
@@ -197,7 +200,68 @@ void PeerListRowWithLink::rightActionPaint(
 		bool actionSelected) {
 	p.setFont(actionSelected ? st::linkFontOver : st::linkFont);
 	p.setPen(actionSelected ? st::defaultLinkButton.overColor : st::defaultLinkButton.color);
-	p.drawTextLeft(x, y, outerWidth, _action, _actionWidth);
+	Ui::DrawTextLeft(p, x, y, outerWidth, _action, _actionWidth);
+}
+
+PeerListRowWithMenu::PeerListRowWithMenu(
+	not_null<PeerData*> peer,
+	int itemHeight)
+: PeerListRow(peer)
+, _itemHeight(itemHeight) {
+}
+
+PeerListRowWithMenu::~PeerListRowWithMenu() = default;
+
+QSize PeerListRowWithMenu::rightActionSize() const {
+	return QSize(
+		st::inviteLinkThreeDotsIcon.width(),
+		st::inviteLinkThreeDotsIcon.height());
+}
+
+QMargins PeerListRowWithMenu::rightActionMargins() const {
+	return QMargins(
+		0,
+		(_itemHeight - rightActionSize().height()) / 2,
+		st::inviteLinkThreeDotsSkip,
+		0);
+}
+
+void PeerListRowWithMenu::rightActionPaint(
+		QPainter &p,
+		int x,
+		int y,
+		int outerWidth,
+		bool selected,
+		bool actionSelected) {
+	if (_actionRipple) {
+		_actionRipple->paint(p, x, y, outerWidth);
+		if (_actionRipple->empty()) {
+			_actionRipple.reset();
+		}
+	}
+	(actionSelected
+		? st::inviteLinkThreeDotsIconOver
+		: st::inviteLinkThreeDotsIcon).paint(p, x, y, outerWidth);
+}
+
+void PeerListRowWithMenu::rightActionAddRipple(
+		QPoint point,
+		Fn<void()> updateCallback) {
+	if (!_actionRipple) {
+		auto mask = Ui::RippleAnimation::EllipseMask(
+			Size(st::inviteLinkThreeDotsIcon.height()));
+		_actionRipple = std::make_unique<Ui::RippleAnimation>(
+			st::defaultRippleAnimation,
+			std::move(mask),
+			std::move(updateCallback));
+	}
+	_actionRipple->add(point);
+}
+
+void PeerListRowWithMenu::rightActionStopLastRipple() {
+	if (_actionRipple) {
+		_actionRipple->lastStop();
+	}
 }
 
 PeerListGlobalSearchController::PeerListGlobalSearchController(
@@ -319,7 +383,7 @@ void RecipientRow::setRestriction(Api::MessageMoneyRestriction restriction) {
 }
 
 void RecipientRow::paintUserpicOverlay(
-		Painter &p,
+		QPainter &p,
 		const style::PeerListItem &st,
 		int x,
 		int y,
@@ -1189,7 +1253,7 @@ auto ChooseTopicBoxController::Row::generatePaintUserpicCallback(
 	bool forceRound)
 -> PaintRoundImageCallback {
 	return [=](
-			Painter &p,
+			QPainter &p,
 			int x,
 			int y,
 			int outerWidth,
@@ -1248,7 +1312,7 @@ auto ChooseTopicBoxController::AllMessagesRow::generatePaintUserpicCallback(
 	bool forceRound)
 -> PaintRoundImageCallback {
 	return [userCreatesTopics = _userCreatesTopics](
-			Painter &p,
+			QPainter &p,
 			int x,
 			int y,
 			int outerWidth,
@@ -1593,7 +1657,7 @@ auto ChooseCommunityChatBoxController::createRow(not_null<History*> history)
 }
 
 void PaintRestrictionBadge(
-		Painter &p,
+		QPainter &p,
 		not_null<const style::PeerListItem*> st,
 		int stars,
 		RestrictionBadgeCache &cache,

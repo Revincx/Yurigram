@@ -108,6 +108,7 @@ QByteArray SessionSettings::serialize() const {
 	}
 	size += sizeof(qint32); // _stashHintShowsCount
 	size += sizeof(qint32);
+	size += sizeof(qint32);
 	for (const auto &auth : _unreviewed) {
 		if (auth.botId) {
 			size += sizeof(quint64)
@@ -229,6 +230,7 @@ QByteArray SessionSettings::serialize() const {
 					<< auth.botName;
 			}
 		}
+		stream << qint32(accountNotificationsMuted());
 	}
 
 	Ensures(result.size() == size);
@@ -821,6 +823,10 @@ void SessionSettings::addFromSerialized(
 			}
 		}
 	}
+	auto accountNotificationsMuted = qint32();
+	if (!stream.atEnd()) {
+		stream >> accountNotificationsMuted;
+	}
 	if (stream.status() != QDataStream::Ok) {
 		LOG(("App Error: "
 			"Bad data for SessionSettings::addFromSerialized()"));
@@ -887,6 +893,7 @@ void SessionSettings::addFromSerialized(
 	_disableSharingBoxShowsCount = disableSharingBoxShowsCount;
 	_phoneNumberHidden = (phoneNumberHidden == 1);
 	_extraFavoriteReactions = std::move(extraFavoriteReactions);
+	_accountNotificationsMuted = (accountNotificationsMuted == 1);
 	_stashHintShowsCount = stashHintShowsCount;
 
 	if (version < 2) {

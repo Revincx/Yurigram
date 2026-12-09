@@ -40,6 +40,7 @@ struct SendOptions {
 	bool hideViaBot = false;
 	bool mediaSpoiler = false;
 	bool welcomeTemplate = false;
+	bool fromStickerSet = false;
 	crl::time ttlSeconds = 0;
 	SuggestOptions suggest;
 
@@ -94,6 +95,8 @@ struct RemoteFileInfo {
 	bool forceFile = false;
 
 };
+
+struct AlbumOrder;
 
 struct VideoCoverEdit {
 	PhotoData *photo = nullptr;

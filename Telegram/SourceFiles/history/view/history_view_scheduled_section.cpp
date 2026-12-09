@@ -69,6 +69,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_chat.h"
 #include "styles/style_chat_helpers.h"
 
+#include <QtGui/QPainter>
 #include <QtCore/QMimeData>
 
 namespace HistoryView {
@@ -292,6 +293,7 @@ ScheduledWidget::~ScheduledWidget() {
 		box->closeBox();
 	}
 	_composeControls->closeSendAsFileBox();
+	_composeControls->cancelSendWithAiStyle();
 }
 
 void ScheduledWidget::topicDestroyed() {
@@ -397,6 +399,7 @@ void ScheduledWidget::setupComposeControls() {
 		}();
 	_composeControls->setHistory({
 		.history = _history.get(),
+		.lookupView = _inner->viewLookup(),
 		.sendActionFactory = [=] { return prepareSendAction({}); },
 		.writeRestriction = std::move(writeRestriction),
 	});
@@ -443,7 +446,8 @@ void ScheduledWidget::setupComposeControls() {
 					options,
 					saveEditMsgRequestId,
 					spoiler,
-					data.videoCover);
+					data.videoCover,
+					data.albumOrder);
 			}
 		}
 	}, lifetime());
@@ -470,6 +474,7 @@ void ScheduledWidget::setupComposeControls() {
 		controller()->hideLayer(anim::type::normal);
 		const auto document = data.document;
 		const auto callback = crl::guard(this, [=](Api::SendOptions options) {
+			options.fromStickerSet = data.options.fromStickerSet;
 			auto messageToSend = Api::MessageToSend(
 				prepareSendAction(options));
 			messageToSend.textWithTags = data.caption;
@@ -767,12 +772,8 @@ Api::SendAction ScheduledWidget::prepareSendAction(
 	return result;
 }
 
-void ScheduledWidget::send() {
-	const auto textWithTags = _composeControls->getTextWithAppliedMarkdown();
-	if (textWithTags.text.isEmpty() && !_composeControls->readyToForward()) {
-		return;
-	}
-
+bool ScheduledWidget::showSendMessageError(
+		const TextWithTags &textWithTags) const {
 	const auto error = GetErrorForSending(
 		_history->peer,
 		{
@@ -785,8 +786,18 @@ void ScheduledWidget::send() {
 			.text = &textWithTags,
 			.ignoreSlowmodeCountdown = true,
 		});
-	if (error) {
-		Data::ShowSendErrorToast(controller(), _history->peer, error);
+	if (!error) {
+		return false;
+	}
+	Data::ShowSendErrorToast(controller(), _history->peer, error);
+	return true;
+}
+
+void ScheduledWidget::send() {
+	const auto textWithTags = _composeControls->getTextWithAppliedMarkdown();
+	if (textWithTags.text.isEmpty() && !_composeControls->readyToForward()) {
+		return;
+	} else if (showSendMessageError(textWithTags)) {
 		return;
 	}
 	const auto callback = [=](Api::SendOptions options) { send(options); };
@@ -795,10 +806,32 @@ void ScheduledWidget::send() {
 }
 
 void ScheduledWidget::send(Api::SendOptions options) {
+	options.fromStickerSet = _composeControls->hasEmojiFromPack();
+	const auto intercepted = _composeControls->interceptSendWithAiStyle(
+		options,
+		[=] {
+			return showSendMessageError(
+				_composeControls->getTextWithAppliedMarkdown());
+		},
+		[=](TextWithTags result, Api::SendOptions chosen) {
+			sendTextWithTags(std::move(result), chosen);
+		});
+	if (intercepted) {
+		return;
+	}
+	sendTextWithTags(_composeControls->getTextWithAppliedMarkdown(), options);
+}
+
+void ScheduledWidget::sendTextWithTags(
+		TextWithTags textWithTags,
+		Api::SendOptions options) {
+	if (showSendMessageError(textWithTags)) {
+		return;
+	}
 	const auto webPageDraft = _composeControls->webPageDraft();
 
 	auto message = Api::MessageToSend(prepareSendAction(options));
-	message.textWithTags = _composeControls->getTextWithAppliedMarkdown();
+	message.textWithTags = std::move(textWithTags);
 	message.webPage = webPageDraft;
 
 	session().api().sendMessage(std::move(message));
@@ -841,7 +874,8 @@ void ScheduledWidget::edit(
 		Api::SendOptions options,
 		mtpRequestId *const saveEditMsgRequestId,
 		bool spoilered,
-		Api::VideoCoverEdit videoCover) {
+		Api::VideoCoverEdit videoCover,
+		std::shared_ptr<Api::AlbumOrder> albumOrder) {
 	if (*saveEditMsgRequestId) {
 		return;
 	}
@@ -891,7 +925,10 @@ void ScheduledWidget::edit(
 			*saveEditMsgRequestId = 0;
 		}
 
-		if (ranges::contains(Api::kDefaultEditMessagesErrors, error)) {
+		if (error == Api::kAlbumOrderFailed) {
+			controller()->showToast(
+				tr::lng_unconfirmed_auth_review_failed(tr::now));
+		} else if (ranges::contains(Api::kDefaultEditMessagesErrors, error)) {
 			controller()->showToast(tr::lng_edit_error(tr::now));
 		} else if (error == u"MESSAGE_NOT_MODIFIED"_q) {
 			_composeControls->cancelEditMessage();
@@ -912,7 +949,8 @@ void ScheduledWidget::edit(
 		crl::guard(this, done),
 		crl::guard(this, fail),
 		spoilered,
-		videoCover);
+		videoCover,
+		albumOrder);
 
 	_composeControls->hidePanelsAnimated();
 	_composeControls->focus();
@@ -1736,7 +1774,7 @@ void ScheduledWidget::listOpenDocument(
 }
 
 void ScheduledWidget::listPaintEmpty(
-	Painter &p,
+	QPainter &p,
 	const Ui::ChatPaintContext &context) {
 }
 
