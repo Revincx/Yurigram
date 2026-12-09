@@ -23,6 +23,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "boxes/peer_list_box.h"
 #include "core/application.h"
 #include "core/click_handler_types.h"
+#include "core/enhanced_settings.h"
 #include "core/file_utilities.h"
 #include "core/shortcuts.h"
 #include "core/ui_integration.h"
@@ -2016,7 +2017,11 @@ Ui::VideoUserpic *InnerWidget::validateVideoUserpic(
 		|| peer->userpicPhotoUnknown()
 		|| !peer->userpicHasVideo()
 		|| peer->isSelf()
-		|| peer->isRepliesChat()) {
+		|| peer->isRepliesChat()
+		|| EnhancedSettings::Get(
+			EnhancedSettings::Option::DisablePremiumAnimation)
+		|| EnhancedSettings::Get(
+			EnhancedSettings::Option::ScreenshotMode)) {
 		_videoUserpics.remove(peer);
 		return nullptr;
 	}

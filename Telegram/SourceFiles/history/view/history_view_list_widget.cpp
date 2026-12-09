@@ -4006,7 +4006,11 @@ ListWidget::VideoUserpic *ListWidget::validateVideoUserpic(
 		not_null<PeerData*> peer) {
 	if (!peer->isPremium()
 		|| peer->userpicPhotoUnknown()
-		|| !peer->userpicHasVideo()) {
+		|| !peer->userpicHasVideo()
+		|| EnhancedSettings::Get(
+			EnhancedSettings::Option::DisablePremiumAnimation)
+		|| EnhancedSettings::Get(
+			EnhancedSettings::Option::ScreenshotMode)) {
 		_videoUserpics.remove(peer);
 		return nullptr;
 	}

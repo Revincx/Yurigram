@@ -1599,10 +1599,15 @@ Fn<void()> TopBar::setupUserpicButton(
 	rpl::single(
 		rpl::empty_value()
 	) | rpl::then(
-		_peer->session().changes().peerFlagsValue(
-			_peer,
-			Data::PeerUpdate::Flag::Photo
-				| Data::PeerUpdate::Flag::FullInfo) | rpl::to_empty
+		rpl::merge(
+			_peer->session().changes().peerFlagsValue(
+				_peer,
+				Data::PeerUpdate::Flag::Photo
+					| Data::PeerUpdate::Flag::FullInfo) | rpl::to_empty,
+			EnhancedSettings::Changes(
+				EnhancedSettings::Option::DisablePremiumAnimation),
+			EnhancedSettings::Changes(
+				EnhancedSettings::Option::ScreenshotMode))
 	) | rpl::on_next(invalidate, lifetime());
 
 	if (const auto broadcast = _peer->monoforumBroadcast()) {
@@ -3437,6 +3442,15 @@ void TopBar::fillTopBarMenu(
 }
 
 void TopBar::updateVideoUserpic() {
+	if (_topic
+		|| _savedMessages
+		|| EnhancedSettings::Get(
+			EnhancedSettings::Option::DisablePremiumAnimation)
+		|| EnhancedSettings::Get(
+			EnhancedSettings::Option::ScreenshotMode)) {
+		_videoUserpicPlayer = nullptr;
+		return;
+	}
 	const auto id = _peer->userpicPhotoId();
 	if (!id) {
 		_videoUserpicPlayer = nullptr;
