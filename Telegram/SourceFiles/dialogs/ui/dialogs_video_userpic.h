@@ -80,7 +80,7 @@ void PaintUserpic(
 	bool paused);
 
 void PaintUserpicWithOnlineBadge(
-	Painter &p,
+	QPainter &p,
 	not_null<PeerData*> peer,
 	VideoUserpic *videoUserpic,
 	PeerUserpicView &view,

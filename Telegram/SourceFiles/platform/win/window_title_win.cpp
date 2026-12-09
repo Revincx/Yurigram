@@ -11,6 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/shadow.h"
 #include "styles/style_window.h"
 
+#include <QtGui/QPainter>
 #include <QtGui/QWindow>
 
 namespace Platform {
@@ -63,7 +64,7 @@ void TitleWidget::paintEvent(QPaintEvent *e) {
 		_activeState = active;
 		updateButtonsState();
 	}
-	Painter(this).fillRect(rect(), active ? _st.bgActive : _st.bg);
+	QPainter(this).fillRect(rect(), active ? _st.bgActive : _st.bg);
 }
 
 void TitleWidget::updateControlsPosition() {

@@ -831,7 +831,7 @@ private:
 		FullMsgId context,
 		bool showInMediaView) override;
 	void listPaintEmpty(
-		Painter &p,
+		QPainter &p,
 		const Ui::ChatPaintContext &context) override;
 	QString listElementAuthorRank(not_null<const Element*> view) override;
 	bool listElementHideTopicButton(not_null<const Element*> view) override;
@@ -1313,7 +1313,7 @@ QImage MessagesPreviewWrap::renderScreenshot() {
 	messagesLayer.setDevicePixelRatio(ratio);
 	messagesLayer.fill(Qt::transparent);
 	{
-		auto p = Painter(&messagesLayer);
+		auto p = QPainter(&messagesLayer);
 		p.translate(0, _list->y());
 		_list->paintSnapshot(p);
 	}
@@ -1353,7 +1353,7 @@ QImage MessagesPreviewWrap::renderScreenshot() {
 		result.fill(Qt::transparent);
 	}
 	{
-		auto p = Painter(&result);
+		auto p = QPainter(&result);
 		if (_backgroundOptions.mode == PreviewBackgroundMode::Chat) {
 			PaintChatBackgroundForScreenshot(
 				p,
@@ -1616,7 +1616,7 @@ void MessagesPreviewWrap::listOpenDocument(
 }
 
 void MessagesPreviewWrap::listPaintEmpty(
-		Painter &p,
+		QPainter &p,
 		const Ui::ChatPaintContext &context) {
 }
 

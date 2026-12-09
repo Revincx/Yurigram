@@ -3833,7 +3833,7 @@ void ListWidget::paintEvent(QPaintEvent *e) {
 	}
 }
 
-void ListWidget::paintSnapshot(Painter &p) {
+void ListWidget::paintSnapshot(QPainter &p) {
 	if (_resizePending) {
 		updateSize();
 	}

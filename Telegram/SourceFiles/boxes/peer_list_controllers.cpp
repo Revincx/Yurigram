@@ -744,7 +744,7 @@ void ContactsBoxController::MutualContactRow::rightActionStopLastRipple() {
 }
 
 void ContactsBoxController::MutualContactRow::rightActionPaint(
-		Painter &p,
+		QPainter &p,
 		int x,
 		int y,
 		int outerWidth,

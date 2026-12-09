@@ -89,7 +89,7 @@ QImage TagFilterThumbnail::image(int size) {
 			_frame.setDevicePixelRatio(ratio);
 		}
 		_frame.fill(Qt::transparent);
-		auto p = Painter(&_frame);
+		auto p = QPainter(&_frame);
 		st::menuIconTagFilter.paintInCenter(p, QRect(0, 0, size, size));
 	}
 	return _frame;

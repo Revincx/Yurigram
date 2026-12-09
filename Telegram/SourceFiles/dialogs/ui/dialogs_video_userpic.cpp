@@ -15,10 +15,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_session.h"
 #include "dialogs/ui/dialogs_layout.h"
 #include "dialogs/dialogs_entry.h"
+#include "ui/painter.h"
 
 #include "styles/style_dialogs.h"
-
-#include <QtGui/QPainter>
 
 namespace Dialogs::Ui {
 
@@ -175,7 +174,7 @@ void PaintUserpic(
 }
 
 void PaintUserpicWithOnlineBadge(
-		Painter &p,
+		QPainter &p,
 		not_null<PeerData*> peer,
 		VideoUserpic *videoUserpic,
 		PeerUserpicView &view,
@@ -209,7 +208,7 @@ void PaintUserpicWithOnlineBadge(
 	frame.setDevicePixelRatio(ratio);
 	frame.fill(Qt::transparent);
 	{
-		auto q = Painter(&frame);
+		auto q = QPainter(&frame);
 		PaintUserpic(
 			q,
 			peer,
