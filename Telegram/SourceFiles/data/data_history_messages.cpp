@@ -528,6 +528,10 @@ void HistoryMessages::removeAll() {
 	_allRemoved.fire({});
 }
 
+void HistoryMessages::clear() {
+	_chat.clear();
+}
+
 void HistoryMessages::invalidateBottom() {
 	_chat.invalidateBottom();
 	_bottomInvalidated.fire({});

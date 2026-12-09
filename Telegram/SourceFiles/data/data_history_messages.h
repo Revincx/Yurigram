@@ -47,6 +47,7 @@ public:
 		std::optional<MsgRange> searchedRange);
 	void removeOne(MsgId messageId);
 	void removeAll();
+	void clear();
 	void invalidateBottom();
 
 	[[nodiscard]] Storage::SparseIdsListResult snapshot(

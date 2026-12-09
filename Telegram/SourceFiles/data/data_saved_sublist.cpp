@@ -183,6 +183,17 @@ void SavedSublist::reloadAround(MsgId id) {
 	loadAround(id);
 }
 
+void SavedSublist::clear() {
+	histories().cancelRequest(base::take(_beforeId));
+	histories().cancelRequest(base::take(_afterId));
+	_loadingAround = std::nullopt;
+	_loadingAroundRetry = std::nullopt;
+	_list.clear();
+	_skippedBefore = std::nullopt;
+	_skippedAfter = std::nullopt;
+	_fullCount = std::nullopt;
+}
+
 not_null<SavedMessages*> SavedSublist::parent() const {
 	return _parent;
 }

@@ -64,6 +64,7 @@ public:
 	void preloadSublists();
 	void loadMore();
 	void clearAllUnreadReactions();
+	void enumerateSublists(Fn<void(not_null<SavedSublist*>)> action) const;
 
 	void apply(const MTPDupdatePinnedSavedDialogs &update);
 	void apply(const MTPDupdateSavedDialogPinned &update);

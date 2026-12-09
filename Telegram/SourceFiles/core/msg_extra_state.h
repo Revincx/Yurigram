@@ -93,5 +93,7 @@ void hideMessages(
 	std::optional<HiddenScope> scope = std::nullopt);
 [[nodiscard]] bool shouldHideBlockedMessage(not_null<HistoryItem*> item);
 [[nodiscard]] rpl::producer<PeerId> changes();
+void notifyBlockedRestored(not_null<History*> history);
+[[nodiscard]] rpl::producer<not_null<History*>> blockedRestored();
 
 } // namespace MessageExtraState

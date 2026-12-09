@@ -171,6 +171,30 @@ void CopyDraftForThread(
 	to->noForwards = from.noForwards;
 }
 
+void UnloadRestoredBlockedHistory(
+		not_null<History*> history,
+		const std::vector<MsgId> &ids) {
+	history->refreshHiddenReplyData(ids);
+	history->clear(History::ClearType::Unload);
+	if (const auto messages = history->maybeMessages()) {
+		messages->clear();
+	}
+	if (const auto forum = history->peer->forum()) {
+		forum->enumerateTopics([](not_null<Data::ForumTopic*> topic) {
+			if (!topic->creating()) {
+				topic->replies()->clear();
+			}
+		});
+	}
+	if (const auto monoforum = history->peer->monoforum()) {
+		monoforum->enumerateSublists([](not_null<Data::SavedSublist*> sublist) {
+			sublist->clear();
+		});
+	}
+	history->requestChatListMessage();
+	MessageExtraState::notifyBlockedRestored(history);
+}
+
 } // namespace
 
 History::History(not_null<Data::Session*> owner, PeerId peerId)
@@ -873,9 +897,7 @@ void History::syncBlockedPeerMessages(PeerData* peer, bool hide) {
 	if (ids.empty()) {
 		return;
 	}
-	refreshHiddenReplyData(ids);
-	clear(ClearType::Unload);
-	requestChatListMessage();
+	UnloadRestoredBlockedHistory(this, ids);
 }
 
 void History::restoreBlockedHiddenMessages() {
@@ -890,9 +912,7 @@ void History::restoreBlockedHiddenMessages() {
 	if (ids.empty()) {
 		return;
 	}
-	refreshHiddenReplyData(ids);
-	clear(ClearType::Unload);
-	requestChatListMessage();
+	UnloadRestoredBlockedHistory(this, ids);
 }
 
 void History::refreshRichMessageViews() {

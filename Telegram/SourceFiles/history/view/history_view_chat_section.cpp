@@ -32,6 +32,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/chat_enhanced_settings.h"
 #include "core/click_handler_types.h"
 #include "core/mime_type.h"
+#include "core/msg_extra_state.h"
 #include "core/shortcuts.h"
 #include "data/business/data_shortcut_messages.h"
 #include "data/components/ephemeral_messages.h"
@@ -916,6 +917,22 @@ ChatWidget::ChatWidget(
 	}, lifetime());
 
 	refreshCanSendMessages();
+
+	MessageExtraState::blockedRestored(
+	) | rpl::filter([=](not_null<History*> history) {
+		return (history == _history)
+			|| (history == _history->migrateFrom());
+	}) | rpl::on_next([=] {
+		if (_replies) {
+			if (!_topic || !_topic->creating()) {
+				_replies->reloadAround(currentReloadAroundId());
+			}
+		} else if (_sublist) {
+			_sublist->reloadAround(currentReloadAroundId());
+		} else if (_inner->aroundPosition().fullId.msg) {
+			_inner->refreshViewer();
+		}
+	}, lifetime());
 
 	using PeerUpdateFlag = Data::PeerUpdate::Flag;
 	session().changes().peerUpdates(

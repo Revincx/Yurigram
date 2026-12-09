@@ -41,6 +41,7 @@ public:
 		int limitBefore,
 		int limitAfter);
 	void reloadAround(MsgId id);
+	void clear();
 
 	[[nodiscard]] rpl::producer<int> fullCount() const;
 	[[nodiscard]] rpl::producer<std::optional<int>> maybeFullCount() const;

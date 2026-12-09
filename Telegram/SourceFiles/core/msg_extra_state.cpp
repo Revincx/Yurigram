@@ -39,6 +39,7 @@ using HiddenScopes = std::map<HiddenScope, HiddenMessages>;
 
 std::unordered_map<PeerId, HiddenScopes> hidden;
 rpl::event_stream<PeerId> changed;
+rpl::event_stream<not_null<History*>> blockedRestoredEvents;
 
 [[nodiscard]] HiddenScope NaturalScope(not_null<HistoryItem*> item) {
 	if (const auto monoforumPeerId = item->sublistPeerId()) {
@@ -387,6 +388,14 @@ bool shouldHideBlockedMessage(not_null<HistoryItem*> item) {
 
 rpl::producer<PeerId> changes() {
 	return changed.events();
+}
+
+void notifyBlockedRestored(not_null<History*> history) {
+	blockedRestoredEvents.fire_copy(history);
+}
+
+rpl::producer<not_null<History*>> blockedRestored() {
+	return blockedRestoredEvents.events();
 }
 
 } // namespace MessageExtraState

@@ -232,6 +232,19 @@ void RepliesList::reloadAround(MsgId id) {
 	loadAround(id);
 }
 
+void RepliesList::clear() {
+	if (_creating) {
+		return;
+	}
+	histories().cancelRequest(base::take(_beforeId));
+	histories().cancelRequest(base::take(_afterId));
+	_loadingAround = std::nullopt;
+	_list.clear();
+	_skippedBefore = std::nullopt;
+	_skippedAfter = std::nullopt;
+	_fullCount = std::nullopt;
+}
+
 void RepliesList::appendClientSideMessages(MessagesSlice &slice) {
 	const auto &messages = _history->clientSideMessages();
 	if (messages.empty()) {

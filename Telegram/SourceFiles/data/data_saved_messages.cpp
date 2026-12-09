@@ -295,6 +295,13 @@ void SavedMessages::clearAllUnreadReactions() {
 	}
 }
 
+void SavedMessages::enumerateSublists(
+		Fn<void(not_null<SavedSublist*>)> action) const {
+	for (const auto &[peer, sublist] : _sublists) {
+		action(sublist.get());
+	}
+}
+
 void SavedMessages::sendLoadMore() {
 	if (_loadMoreRequestId) {
 		return;

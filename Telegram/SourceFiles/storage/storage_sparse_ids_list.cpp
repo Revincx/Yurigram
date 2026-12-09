@@ -191,6 +191,11 @@ void SparseIdsList::removeAll() {
 	_count = 0;
 }
 
+void SparseIdsList::clear() {
+	_slices.clear();
+	_count = std::nullopt;
+}
+
 std::optional<int> SparseIdsList::countAfter(
 		MsgId tillId,
 		int limit,

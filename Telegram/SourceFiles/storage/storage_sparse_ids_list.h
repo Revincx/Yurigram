@@ -51,6 +51,7 @@ public:
 		std::optional<int> count);
 	void removeOne(MsgId messageId, bool onlyMatched = false);
 	void removeAll();
+	void clear();
 	void invalidateBottom();
 	rpl::producer<SparseIdsListResult> query(SparseIdsListQuery &&query) const;
 	rpl::producer<SparseIdsSliceUpdate> sliceUpdated() const;
