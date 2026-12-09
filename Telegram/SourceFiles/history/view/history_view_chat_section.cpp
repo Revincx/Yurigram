@@ -29,6 +29,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "chat_helpers/message_field.h"
 #include "chat_helpers/tabbed_selector.h"
 #include "core/application.h"
+#include "core/chat_enhanced_settings.h"
 #include "core/click_handler_types.h"
 #include "core/mime_type.h"
 #include "core/shortcuts.h"
@@ -400,19 +401,7 @@ ChatWidget::ChatWidget(
 		.regularWindow = controller,
 		.stickerOrEmojiChosen = controller->stickerOrEmojiChosen(),
 		.customPlaceholder = _botKeyboardPlaceholder.value(),
-		.scheduledToggleValue = _topic
-			? rpl::single(rpl::empty_value()) | rpl::then(
-				session().scheduledMessages().updates(_topic->owningHistory())
-			) | rpl::map([=] {
-				return session().scheduledMessages().hasFor(_topic);
-			}) | rpl::type_erased
-			: (_repliesRootId || _sublist)
-			? (rpl::single(false) | rpl::type_erased)
-			: rpl::single(rpl::empty_value()) | rpl::then(
-				session().scheduledMessages().updates(_history)
-			) | rpl::map([=] {
-				return session().scheduledMessages().count(_history) > 0;
-			}) | rpl::type_erased,
+		.scheduledToggleValue = _scheduledToggleShown.value(),
 		.currentSuggest = [=] { return suggestOptions(); },
 		.processShortcut = [=](QString shortcut) {
 			const auto messages = &_peer->owner().shortcutMessages();
@@ -970,6 +959,9 @@ ChatWidget::ChatWidget(
 			| PeerUpdateFlag::StarsPerMessage)) {
 			refreshSuggestPostToggle();
 		}
+		if (update.flags & PeerUpdateFlag::StarsPerMessage) {
+			refreshScheduledToggle();
+		}
 		if ((update.flags & PeerUpdateFlag::IsBlocked)
 			|| ((update.flags & PeerUpdateFlag::StarsPerMessage)
 				&& _peer->isUser())) {
@@ -1125,6 +1117,8 @@ ChatWidget::ChatWidget(
 	updateControlsVisibility();
 
 	refreshSuggestPostToggle();
+
+	setupScheduledToggle();
 
 	refreshAboutView();
 
@@ -1561,6 +1555,7 @@ void ChatWidget::refreshCanSendMessages() {
 		_canSendMessages = can;
 		_bottom->setCanSendMessages(can);
 		if (changed) {
+			refreshScheduledToggle();
 			updateControlsVisibility();
 		}
 	};
@@ -4016,6 +4011,48 @@ void ChatWidget::refreshSuggestPostToggle() {
 	if (!has && _suggestOptions) {
 		cancelSuggestPost();
 	}
+}
+
+void ChatWidget::setupScheduledToggle() {
+	if (!_topic && (_repliesRootId || _sublist)) {
+		_scheduledToggleShown = false;
+		return;
+	}
+	auto updates = _topic
+		? session().scheduledMessages().updates(_topic->owningHistory())
+		: session().scheduledMessages().updates(_history);
+	std::move(updates) | rpl::on_next([=] {
+		refreshScheduledToggle();
+	}, lifetime());
+
+	EnhancedSettings::ChatFeatureChanges(
+	) | rpl::filter([=](const EnhancedSettings::ChatFeatureChange &change) {
+		return (change.feature
+				== EnhancedSettings::ChatFeature::ShowScheduledButton)
+			&& (!change.peer
+				|| (change.peer->migrateToOrMe()
+					== _peer->migrateToOrMe()));
+	}) | rpl::on_next([=] {
+		refreshScheduledToggle();
+	}, lifetime());
+
+	refreshScheduledToggle();
+}
+
+void ChatWidget::refreshScheduledToggle() {
+	if (!_topic && (_repliesRootId || _sublist)) {
+		_scheduledToggleShown = false;
+		return;
+	}
+	const auto hasExisting = _topic
+		? session().scheduledMessages().hasFor(_topic)
+		: (session().scheduledMessages().count(_history) > 0);
+	const auto always = _canSendMessages
+		&& !_peer->starsPerMessageChecked()
+		&& EnhancedSettings::ResolveChatFeature(
+			_peer,
+			EnhancedSettings::ChatFeature::ShowScheduledButton);
+	_scheduledToggleShown = hasExisting || always;
 }
 
 void ChatWidget::refreshSuggestFromDraft() {

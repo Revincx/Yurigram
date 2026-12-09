@@ -1093,6 +1093,7 @@ HistoryWidget::HistoryWidget(
 		if (flags & PeerUpdateFlag::StarsPerMessage) {
 			updateFieldPlaceholder();
 			updateSendButtonType();
+			refreshScheduledToggle();
 			if (_list && _peer->isUser()) {
 				_list->refreshAboutView(true);
 				_list->updateBotInfo();
@@ -1102,7 +1103,8 @@ HistoryWidget::HistoryWidget(
 			refreshSendGiftToggle();
 		}
 		if (flags & (PeerUpdateFlag::BotStartToken
-			| PeerUpdateFlag::GiftSettings)) {
+			| PeerUpdateFlag::GiftSettings
+			| PeerUpdateFlag::StarsPerMessage)) {
 			updateControlsVisibility();
 			updateControlsGeometry();
 		}

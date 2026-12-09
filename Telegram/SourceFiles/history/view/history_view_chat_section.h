@@ -479,6 +479,8 @@ private:
 		Bot::SendCommandRequest request,
 		Api::SendOptions options);
 	void refreshSuggestPostToggle();
+	void setupScheduledToggle();
+	void refreshScheduledToggle();
 	void refreshSuggestFromDraft();
 	[[nodiscard]] HistoryItem *lookupRepliesRoot() const;
 	[[nodiscard]] Data::ForumTopic *lookupTopic();
@@ -599,6 +601,7 @@ private:
 	std::unique_ptr<HistoryView::PaidReactionToast> _paidReactionToast;
 	std::unique_ptr<HistoryView::TopControls> _topControls;
 	rpl::variable<bool> _suggestPostToggleShown = false;
+	rpl::variable<bool> _scheduledToggleShown = false;
 	rpl::variable<bool> _suggestPostToggleActive = false;
 	rpl::variable<bool> _botKeyboardShownToggleShown = false;
 	rpl::variable<bool> _botKeyboardHideToggleShown = false;

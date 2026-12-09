@@ -1358,6 +1358,8 @@ ComposeControls::ComposeControls(
 				_scheduled = base::make_unique_q<Ui::IconButton>(
 					_wrap.get(),
 					st::historyScheduledToggle);
+				_scheduled->setAccessibleName(
+					tr::lng_scheduled_messages(tr::now));
 				_scheduled->show();
 				_scheduled->clicks(
 				) | rpl::filter(
@@ -1370,6 +1372,8 @@ ComposeControls::ComposeControls(
 				updateControlsGeometry(_wrap->size());
 			} else if (_scheduled && !hasScheduled) {
 				_scheduled = nullptr;
+				updateControlsVisibility();
+				updateControlsGeometry(_wrap->size());
 			}
 		}, _wrap->lifetime());
 	}
