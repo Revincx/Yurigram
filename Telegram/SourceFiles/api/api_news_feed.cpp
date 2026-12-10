@@ -361,6 +361,7 @@ void NewsFeed::requestAds(Fn<void(Data::SponsoredForNews&&)> done) {
 	)).done([=](const MTPmessages_SponsoredMessages &result) {
 		_adsRequestId = 0;
 		auto batch = _session->sponsoredMessages().parseForNews(result);
+		batch.list.clear();
 		if (batch.list.empty()) {
 			_adsFinished = true;
 		}
