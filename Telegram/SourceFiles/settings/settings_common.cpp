@@ -518,13 +518,15 @@ not_null<Button*> AddButtonWithAbout(
 			container,
 			std::move(titleText),
 			titleStyle),
-		titlePadding);
+		titlePadding,
+		style::al_justify);
 	const auto about = container->add(
 		object_ptr<Ui::FlatLabel>(
 			container,
 			std::move(aboutText),
 			st::settingsExperimentalAbout),
-		aboutPadding);
+		aboutPadding,
+		style::al_justify);
 	title->setAttribute(Qt::WA_TransparentForMouseEvents);
 	about->setAttribute(Qt::WA_TransparentForMouseEvents);
 	rpl::combine(

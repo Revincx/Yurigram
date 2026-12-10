@@ -98,7 +98,9 @@ bool Router::tryHandle(
 		PreviewHandlers preview) {
 	auto ctx = ParseCommand(controller, command);
 	ctx.preview = std::move(preview);
-	if (ctx.params.value(u"open"_q) == u"1"_q) {
+	if (ctx.params.value(u"open"_q) == u"1"_q
+		|| ctx.params.contains(u"value"_q)
+		|| ctx.params.contains(u"chat"_q)) {
 		ctx.preview.showSettingsControl = nullptr;
 	}
 	const auto [result, skipActivation] = dispatch(ctx);

@@ -136,8 +136,37 @@ struct DecodeEnhancedSettingsResult {
 	const auto wrap = page->add(
 		object_ptr<Ui::SlideWrap<Ui::VerticalLayout>>(
 			page,
-			object_ptr<Ui::VerticalLayout>(page)));
+			object_ptr<Ui::VerticalLayout>(page)),
+		style::al_justify);
 	return wrap->entity();
+}
+
+void AddPreviewValue(
+		not_null<Ui::SettingsButton*> button,
+		rpl::producer<QString> value) {
+	const auto &st = button->st();
+	const auto height = st.rightLabel.style.font->height;
+	auto padding = st.padding;
+	padding.setBottom(padding.bottom() + height);
+	button->setPaddingOverride(padding);
+	const auto label = Ui::CreateChild<Ui::FlatLabel>(
+		button.get(),
+		st.rightLabel);
+	label->setAttribute(Qt::WA_TransparentForMouseEvents);
+	label->show();
+	rpl::combine(
+		button->sizeValue(),
+		std::move(value)
+	) | rpl::on_next([=, &st](QSize size, const QString &text) {
+		label->setText(text);
+		const auto width = size.width()
+			- st.padding.left()
+			- st.padding.right();
+		label->resizeToWidth(std::max(width, 1));
+		label->moveToLeft(
+			st.padding.left(),
+			size.height() - padding.bottom());
+	}, label->lifetime());
 }
 
 [[maybe_unused]] const auto kEnhancedMeta = Builder::BuildHelper({
@@ -641,240 +670,418 @@ struct DecodeEnhancedSettingsResult {
 	});
 });
 
-} // namespace
+class EnhancedBuilder final {
+public:
+	EnhancedBuilder(
+		not_null<Window::SessionController*> controller,
+		std::vector<std::pair<QString, QPointer<QWidget>>> *highlights,
+		QString previewControlId = {});
 
-	Type EnhancedId() {
-		return Enhanced::Id();
+	void build(not_null<Ui::VerticalLayout*> page);
+	[[nodiscard]] PreviewRow buildPreview(
+		not_null<Ui::VerticalLayout*> page);
+
+private:
+	struct OptionRow {
+		not_null<Button*> button;
+		not_null<Ui::RpWidget*> previewWidget;
+	};
+
+	[[nodiscard]] bool isPreview() const;
+	[[nodiscard]] bool matchesControl(const QString &controlId) const;
+	void addGroup(
+		not_null<Ui::VerticalLayout*> page,
+		const tr::phrase<> &title,
+		Fn<void(not_null<Ui::VerticalLayout*>)> fill);
+	void setupMessages(not_null<Ui::VerticalLayout*> content);
+	void setupInterface(not_null<Ui::VerticalLayout*> content);
+	void setupBehavior(not_null<Ui::VerticalLayout*> content);
+	void setupTranslation(not_null<Ui::VerticalLayout*> content);
+	void setupVoiceChat(not_null<Ui::VerticalLayout*> page);
+	void setupOther(not_null<Ui::VerticalLayout*> content);
+	[[nodiscard]] OptionRow addOptionRow(
+		not_null<Ui::VerticalLayout*> content,
+		EnhancedSettings::OptionId id,
+		std::optional<rpl::producer<QString>> about = std::nullopt);
+	void addToggleOption(
+		not_null<Ui::VerticalLayout*> content,
+		EnhancedSettings::Key<bool> key,
+		std::optional<rpl::producer<QString>> about = std::nullopt);
+	void addActionOption(
+		not_null<Ui::VerticalLayout*> content,
+		EnhancedSettings::OptionId id,
+		Fn<void()> handler,
+		std::optional<rpl::producer<QString>> about = std::nullopt);
+	[[nodiscard]] not_null<Button*> addLabeledOption(
+		not_null<Ui::VerticalLayout*> content,
+		EnhancedSettings::OptionId id,
+		rpl::producer<QString> label,
+		bool previewValueBelow);
+	void addLabeledActionOption(
+		not_null<Ui::VerticalLayout*> content,
+		EnhancedSettings::OptionId id,
+		rpl::producer<QString> label,
+		Fn<void()> handler);
+	void addIntegerSliderOption(
+		not_null<Ui::VerticalLayout*> content,
+		EnhancedSettings::Key<int> key,
+		Fn<QString(int)> label,
+		bool zeroAsMaximum = false);
+	void registerControl(
+		QString id,
+		std::optional<EnhancedSettings::OptionId> option,
+		not_null<Ui::RpWidget*> highlightWidget,
+		not_null<Ui::RpWidget*> previewWidget,
+		Fn<QString()> shareLink = {});
+
+	const not_null<Window::SessionController*> _controller;
+	std::vector<std::pair<QString, QPointer<QWidget>>> *_highlights = nullptr;
+	const QString _previewControlId;
+	QString _currentGroupTitle;
+	PreviewRow _previewRow;
+
+};
+
+EnhancedBuilder::EnhancedBuilder(
+	not_null<Window::SessionController*> controller,
+	std::vector<std::pair<QString, QPointer<QWidget>>> *highlights,
+	QString previewControlId)
+: _controller(controller)
+, _highlights(highlights)
+, _previewControlId(std::move(previewControlId)) {
+}
+
+bool EnhancedBuilder::isPreview() const {
+	return !_previewControlId.isEmpty();
+}
+
+bool EnhancedBuilder::matchesControl(const QString &controlId) const {
+	return !isPreview() || (_previewControlId == controlId);
+}
+
+void EnhancedBuilder::addGroup(
+		not_null<Ui::VerticalLayout*> page,
+		const tr::phrase<> &title,
+		Fn<void(not_null<Ui::VerticalLayout*>)> fill) {
+	if (isPreview()) {
+		if (_previewRow.widget) {
+			return;
+		}
+		_currentGroupTitle = title(tr::now);
+		fill(page);
+		return;
 	}
+	fill(AddEnhancedGroup(page, title()));
+}
 
-	not_null<Button*> Enhanced::addOptionRow(
-			not_null<Ui::VerticalLayout*> content,
-			EnhancedSettings::OptionId id,
-			std::optional<rpl::producer<QString>> about) {
-		const auto &descriptor = EnhancedSettings::DescriptorFor(id);
-		const auto title = descriptor.title;
-		Expects(title != nullptr);
-		const auto &buttonStyle = descriptor.restartRequired
-			? st::settingsAttentionButton
-			: st::settingsButtonNoIcon;
-		const auto button = about
-			? AddButtonWithAbout(
-				content,
-				(*title)(),
-				std::move(*about),
-				buttonStyle,
-				descriptor.restartRequired
-					? st::settingsEnhancedAttentionTitle
-					: st::settingsExperimentalTitle)
-			: AddButtonWithIcon(content, (*title)(), buttonStyle);
-		registerHighlight(id, button);
-		return button;
+void EnhancedBuilder::build(not_null<Ui::VerticalLayout*> page) {
+	addGroup(page, tr::lng_settings_messages, [=](
+			not_null<Ui::VerticalLayout*> content) {
+		setupMessages(content);
+	});
+	addGroup(page, tr::lng_settings_interface, [=](
+			not_null<Ui::VerticalLayout*> content) {
+		setupInterface(content);
+	});
+	addGroup(page, tr::lng_settings_behavior, [=](
+			not_null<Ui::VerticalLayout*> content) {
+		setupBehavior(content);
+	});
+	addGroup(page, tr::lng_settings_translation, [=](
+			not_null<Ui::VerticalLayout*> content) {
+		setupTranslation(content);
+	});
+	setupVoiceChat(page);
+	addGroup(page, tr::lng_settings_other, [=](
+			not_null<Ui::VerticalLayout*> content) {
+		setupOther(content);
+	});
+}
+
+PreviewRow EnhancedBuilder::buildPreview(
+		not_null<Ui::VerticalLayout*> page) {
+	build(page);
+	if (isPreview()
+		&& _previewRow.widget
+		&& !_previewRow.widget->isVisibleTo(page)) {
+		return {};
 	}
+	return _previewRow;
+}
 
-	void Enhanced::addToggleOption(
-			not_null<Ui::VerticalLayout*> content,
-			EnhancedSettings::Key<bool> key,
-			std::optional<rpl::producer<QString>> about) {
-		const auto button = addOptionRow(content, key.id, std::move(about));
-		button->toggleOn(
-			EnhancedSettings::Watch(key)
-		)->toggledChanges(
-		) | rpl::filter([=](bool value) {
-			return value != EnhancedSettings::Get(key);
-		}) | rpl::on_next([=](bool value) {
-			EnhancedSettings::ApplyOption(controller(), key, value);
-		}, content->lifetime());
+EnhancedBuilder::OptionRow EnhancedBuilder::addOptionRow(
+		not_null<Ui::VerticalLayout*> content,
+		EnhancedSettings::OptionId id,
+		std::optional<rpl::producer<QString>> about) {
+	const auto &descriptor = EnhancedSettings::DescriptorFor(id);
+	const auto title = descriptor.title;
+	Expects(title != nullptr);
+	const auto &buttonStyle = descriptor.restartRequired
+		? st::settingsAttentionButton
+		: st::settingsButtonNoIcon;
+	const auto controlId = EnhancedSettings::ControlId(id);
+	if (about) {
+		const auto row = content->add(
+			object_ptr<Ui::VerticalLayout>(content),
+			style::al_justify);
+		const auto button = AddButtonWithAbout(
+			row,
+			(*title)(),
+			std::move(*about),
+			buttonStyle,
+			descriptor.restartRequired
+				? st::settingsEnhancedAttentionTitle
+				: st::settingsExperimentalTitle);
+		registerControl(controlId, id, button, row);
+		return { button, row };
 	}
+	const auto button = AddButtonWithIcon(content, (*title)(), buttonStyle);
+	registerControl(controlId, id, button, button);
+	return { button, button };
+}
 
-	void Enhanced::addActionOption(
-			not_null<Ui::VerticalLayout*> content,
-			EnhancedSettings::OptionId id,
-			Fn<void()> handler,
-			std::optional<rpl::producer<QString>> about) {
-		addOptionRow(content, id, std::move(about))->addClickHandler(
-			std::move(handler));
+void EnhancedBuilder::addToggleOption(
+		not_null<Ui::VerticalLayout*> content,
+		EnhancedSettings::Key<bool> key,
+		std::optional<rpl::producer<QString>> about) {
+	if (!matchesControl(EnhancedSettings::ControlId(key.id))) {
+		return;
 	}
+	const auto controller = _controller;
+	const auto row = addOptionRow(content, key.id, std::move(about));
+	row.button->toggleOn(
+		EnhancedSettings::Watch(key)
+	)->toggledChanges(
+	) | rpl::filter([=](bool value) {
+		return value != EnhancedSettings::Get(key);
+	}) | rpl::on_next([=](bool value) {
+		EnhancedSettings::ApplyOption(controller, key, value);
+	}, row.previewWidget->lifetime());
+}
 
-	not_null<Button*> Enhanced::addLabeledOption(
-			not_null<Ui::VerticalLayout*> content,
-			EnhancedSettings::OptionId id,
-			rpl::producer<QString> label) {
-		const auto &descriptor = EnhancedSettings::DescriptorFor(id);
-		const auto title = descriptor.title;
-		Expects(title != nullptr);
-		const auto &buttonStyle = descriptor.restartRequired
-			? st::settingsAttentionButton
-			: st::settingsButtonNoIcon;
-		const auto button = AddButtonWithLabel(
+void EnhancedBuilder::addActionOption(
+		not_null<Ui::VerticalLayout*> content,
+		EnhancedSettings::OptionId id,
+		Fn<void()> handler,
+		std::optional<rpl::producer<QString>> about) {
+	if (!matchesControl(EnhancedSettings::ControlId(id))) {
+		return;
+	}
+	addOptionRow(content, id, std::move(about)).button->addClickHandler(
+		std::move(handler));
+}
+
+not_null<Button*> EnhancedBuilder::addLabeledOption(
+		not_null<Ui::VerticalLayout*> content,
+		EnhancedSettings::OptionId id,
+		rpl::producer<QString> label,
+		bool previewValueBelow) {
+	const auto &descriptor = EnhancedSettings::DescriptorFor(id);
+	const auto title = descriptor.title;
+	Expects(title != nullptr);
+	const auto &buttonStyle = descriptor.restartRequired
+		? st::settingsAttentionButton
+		: st::settingsButtonNoIcon;
+	if (isPreview() && previewValueBelow) {
+		const auto button = AddButtonWithIcon(
 			content,
 			(*title)(),
-			std::move(label),
 			buttonStyle);
-		registerHighlight(id, button);
+		AddPreviewValue(button, std::move(label));
 		return button;
 	}
+	return AddButtonWithLabel(
+		content,
+		(*title)(),
+		std::move(label),
+		buttonStyle);
+}
 
-	void Enhanced::addLabeledActionOption(
-			not_null<Ui::VerticalLayout*> content,
-			EnhancedSettings::OptionId id,
-			rpl::producer<QString> label,
-			Fn<void()> handler) {
-		addLabeledOption(
-			content,
-			id,
-			std::move(label))->addClickHandler(std::move(handler));
+void EnhancedBuilder::addLabeledActionOption(
+		not_null<Ui::VerticalLayout*> content,
+		EnhancedSettings::OptionId id,
+		rpl::producer<QString> label,
+		Fn<void()> handler) {
+	const auto controlId = EnhancedSettings::ControlId(id);
+	if (!matchesControl(controlId)) {
+		return;
 	}
+	const auto button = addLabeledOption(
+		content,
+		id,
+		std::move(label),
+		true);
+	registerControl(controlId, id, button, button);
+	button->addClickHandler(std::move(handler));
+}
 
-	void Enhanced::addIntegerSliderOption(
-			not_null<Ui::VerticalLayout*> content,
-			EnhancedSettings::Key<int> key,
-			Fn<QString(int)> label,
-			bool zeroAsMaximum) {
-		const auto constraint = EnhancedSettings::IntegerConstraintFor(key);
-		Expects(constraint.minimum < constraint.maximum);
-		const auto displayValue = [=] {
-			const auto stored = EnhancedSettings::Get(key);
-			return (!stored && zeroAsMaximum) ? constraint.maximum : stored;
-		};
-		const auto valueLabel = content->lifetime(
-		).make_state<rpl::event_stream<QString>>();
-		addLabeledOption(
-			content,
-			key.id,
-			valueLabel->events_starting_with(label(displayValue())));
-
-		const auto slider = content->add(
-			object_ptr<Ui::MediaSliderWheelless>(content, st::settingsScale),
-			st::settingsBigScalePadding);
-		slider->resize(slider->width(), st::settingsScale.seekSize.height());
-		slider->setAccessibleName(EnhancedSettings::OptionTitle(key.id));
-
-		const auto fromIndex = [=](int index) {
-			return constraint.minimum + index;
-		};
-		const auto toIndex = [=](int value) {
-			return value - constraint.minimum;
-		};
-		const auto sections = constraint.maximum - constraint.minimum;
-		slider->setPseudoDiscrete(
-			sections + 1,
-			[](int index) { return index; },
-			toIndex(displayValue()),
-			[=](int index) { valueLabel->fire(label(fromIndex(index))); },
-			[=](int index) {
-				EnhancedSettings::ApplyOption(
-					controller(),
-					key,
-					fromIndex(index));
-			});
-		EnhancedSettings::Changes(
-			key
-		) | rpl::on_next([=] {
-			const auto value = displayValue();
-			slider->setValue(toIndex(value) / float64(sections));
-			valueLabel->fire(label(value));
-		}, content->lifetime());
+void EnhancedBuilder::addIntegerSliderOption(
+		not_null<Ui::VerticalLayout*> content,
+		EnhancedSettings::Key<int> key,
+		Fn<QString(int)> label,
+		bool zeroAsMaximum) {
+	const auto controlId = EnhancedSettings::ControlId(key.id);
+	if (!matchesControl(controlId)) {
+		return;
 	}
+	const auto constraint = EnhancedSettings::IntegerConstraintFor(key);
+	Expects(constraint.minimum < constraint.maximum);
+	const auto displayValue = [=] {
+		const auto stored = EnhancedSettings::Get(key);
+		return (!stored && zeroAsMaximum) ? constraint.maximum : stored;
+	};
+	const auto row = content->add(
+		object_ptr<Ui::VerticalLayout>(content),
+		style::al_justify);
+	const auto valueLabel = row->lifetime(
+	).make_state<rpl::event_stream<QString>>();
+	const auto button = addLabeledOption(
+		row,
+		key.id,
+		valueLabel->events_starting_with(label(displayValue())),
+		false);
+	registerControl(controlId, key.id, button, row);
 
-	void Enhanced::setupMessages(not_null<Ui::VerticalLayout*> content) {
-		addToggleOption(content, EnhancedSettings::Option::ShowMessagesId);
-		addToggleOption(
-			content,
-			EnhancedSettings::Option::ShowMessageForwardCount);
-		addToggleOption(
-			content,
-			EnhancedSettings::Option::ForceShowWebPagePreview);
-		addToggleOption(
-			content,
-			EnhancedSettings::Option::DisableAutoFetchWebPagePreview);
-		addToggleOption(content, EnhancedSettings::Option::RemoveMediaSpoiler);
-		addToggleOption(content, EnhancedSettings::Option::ShowMediaMetadata);
-		addToggleOption(content, EnhancedSettings::Option::ShowGifMediaControls);
-		addToggleOption(content, EnhancedSettings::Option::HideBlockedMessages);
+	const auto slider = row->add(
+		object_ptr<Ui::MediaSliderWheelless>(row, st::settingsScale),
+		st::settingsBigScalePadding);
+	slider->resize(slider->width(), st::settingsScale.seekSize.height());
+	slider->setAccessibleName(EnhancedSettings::OptionTitle(key.id));
 
-		auto richMessagePreviewBlocksValue = rpl::combine(
+	const auto controller = _controller;
+	const auto fromIndex = [=](int index) {
+		return constraint.minimum + index;
+	};
+	const auto toIndex = [=](int value) {
+		return value - constraint.minimum;
+	};
+	const auto sections = constraint.maximum - constraint.minimum;
+	slider->setPseudoDiscrete(
+		sections + 1,
+		[](int index) { return index; },
+		toIndex(displayValue()),
+		[=](int index) { valueLabel->fire(label(fromIndex(index))); },
+		[=](int index) {
+			EnhancedSettings::ApplyOption(
+				controller,
+				key,
+				fromIndex(index));
+		});
+	EnhancedSettings::Changes(
+		key
+	) | rpl::on_next([=] {
+		const auto value = displayValue();
+		slider->setValue(toIndex(value) / float64(sections));
+		valueLabel->fire(label(value));
+	}, row->lifetime());
+}
+
+void EnhancedBuilder::setupMessages(not_null<Ui::VerticalLayout*> content) {
+	addToggleOption(content, EnhancedSettings::Option::ShowMessagesId);
+	addToggleOption(
+		content,
+		EnhancedSettings::Option::ShowMessageForwardCount);
+	addToggleOption(
+		content,
+		EnhancedSettings::Option::ForceShowWebPagePreview);
+	addToggleOption(
+		content,
+		EnhancedSettings::Option::DisableAutoFetchWebPagePreview);
+	addToggleOption(content, EnhancedSettings::Option::RemoveMediaSpoiler);
+	addToggleOption(content, EnhancedSettings::Option::ShowMediaMetadata);
+	addToggleOption(content, EnhancedSettings::Option::ShowGifMediaControls);
+	addToggleOption(content, EnhancedSettings::Option::HideBlockedMessages);
+
+	const auto blocksKey = EnhancedSettings::Option::RichMessagePreviewBlocksLimit;
+	if (matchesControl(EnhancedSettings::ControlId(blocksKey.id))) {
+		const auto controller = _controller;
+		auto value = rpl::combine(
 			tr::lng_font_default(),
-			EnhancedSettings::Watch(
-				EnhancedSettings::Option::RichMessagePreviewBlocksLimit)
+			EnhancedSettings::Watch(blocksKey)
 		) | rpl::map([](QString defaultLabel, int limit) {
 			return limit ? QString::number(limit) : std::move(defaultLabel);
 		});
 		addLabeledActionOption(
 			content,
-			EnhancedSettings::Option::RichMessagePreviewBlocksLimit.id,
-			std::move(richMessagePreviewBlocksValue),
-			[=] { Ui::show(Box<RichMessagePreviewBlocksBox>()); });
+			blocksKey.id,
+			std::move(value),
+			[=] { controller->show(Box<RichMessagePreviewBlocksBox>()); });
 	}
+}
 
-	void Enhanced::setupInterface(not_null<Ui::VerticalLayout*> content) {
-		addToggleOption(
-			content,
-			EnhancedSettings::Option::DisablePremiumAnimation);
-		addToggleOption(content, EnhancedSettings::Option::ShowGroupSenderAvatar);
-		addToggleOption(
-			content,
-			EnhancedSettings::Option::ShowGroupSenderOnlineStatus);
-		addToggleOption(content, EnhancedSettings::Option::ShowSeconds);
+void EnhancedBuilder::setupInterface(not_null<Ui::VerticalLayout*> content) {
+	addToggleOption(
+		content,
+		EnhancedSettings::Option::DisablePremiumAnimation);
+	addToggleOption(content, EnhancedSettings::Option::ShowGroupSenderAvatar);
+	addToggleOption(
+		content,
+		EnhancedSettings::Option::ShowGroupSenderOnlineStatus);
+	addToggleOption(content, EnhancedSettings::Option::ShowSeconds);
 
-		addIntegerSliderOption(
-			content,
-			EnhancedSettings::Option::StickerHeight,
-			StickerHeightLabel,
-			true);
-		addIntegerSliderOption(
-			content,
-			EnhancedSettings::Option::WidgetMaxWidth,
-			[](int value) {
-				return QString::number(value) + u"%"_q;
-			},
-			false);
+	addIntegerSliderOption(
+		content,
+		EnhancedSettings::Option::StickerHeight,
+		StickerHeightLabel,
+		true);
+	addIntegerSliderOption(
+		content,
+		EnhancedSettings::Option::WidgetMaxWidth,
+		[](int value) {
+			return QString::number(value) + u"%"_q;
+		},
+		false);
 
-		addToggleOption(
-			content,
-			EnhancedSettings::Option::ShowEmojiButtonAsText,
-			tr::lng_show_emoji_button_as_text_desc());
-		addToggleOption(
-			content,
-			EnhancedSettings::Option::MoreRightActionComments);
-		addToggleOption(content, EnhancedSettings::Option::ShowScheduledButton);
-		addToggleOption(content, EnhancedSettings::Option::HideAllChats);
-		addToggleOption(content, EnhancedSettings::Option::ReplaceEditButton);
-		addToggleOption(content, EnhancedSettings::Option::HideCounter);
-		addToggleOption(content, EnhancedSettings::Option::HideStories);
-		addToggleOption(content, EnhancedSettings::Option::HideStarRatings);
-		addToggleOption(content, EnhancedSettings::Option::HideGramBalance);
-		addToggleOption(content, EnhancedSettings::Option::ForceMobile);
-		addToggleOption(
-			content,
-			EnhancedSettings::Option::ShowRecentForwardTargets);
-		addToggleOption(
-			content,
-			EnhancedSettings::Option::HideDeleteForOthersCheckbox);
-	}
+	addToggleOption(
+		content,
+		EnhancedSettings::Option::ShowEmojiButtonAsText,
+		tr::lng_show_emoji_button_as_text_desc());
+	addToggleOption(
+		content,
+		EnhancedSettings::Option::MoreRightActionComments);
+	addToggleOption(content, EnhancedSettings::Option::ShowScheduledButton);
+	addToggleOption(content, EnhancedSettings::Option::HideAllChats);
+	addToggleOption(content, EnhancedSettings::Option::ReplaceEditButton);
+	addToggleOption(content, EnhancedSettings::Option::HideCounter);
+	addToggleOption(content, EnhancedSettings::Option::HideStories);
+	addToggleOption(content, EnhancedSettings::Option::HideStarRatings);
+	addToggleOption(content, EnhancedSettings::Option::HideGramBalance);
+	addToggleOption(content, EnhancedSettings::Option::ForceMobile);
+	addToggleOption(
+		content,
+		EnhancedSettings::Option::ShowRecentForwardTargets);
+	addToggleOption(
+		content,
+		EnhancedSettings::Option::HideDeleteForOthersCheckbox);
+}
 
-	void Enhanced::setupBehavior(not_null<Ui::VerticalLayout*> content) {
-		addToggleOption(content, EnhancedSettings::Option::ShowSimilarOnJoined);
-		addToggleOption(
-			content,
-			EnhancedSettings::Option::SendCommentAfterForwarding);
-		addToggleOption(
-			content,
-			EnhancedSettings::Option::DisableCloudDraftSync);
-		addToggleOption(
-			content,
-			EnhancedSettings::Option::DisableSyncDraftToCloud);
-		addToggleOption(content, EnhancedSettings::Option::DisableLinkWarning);
-		addToggleOption(content, EnhancedSettings::Option::DisableGlobalSearch);
-		addActionOption(
-			content,
-			EnhancedSettings::Option::ExtraContextMenuOptions.id,
-			[=] { Ui::show(Box<ExtraContextMenuBox>()); });
+void EnhancedBuilder::setupBehavior(not_null<Ui::VerticalLayout*> content) {
+	const auto controller = _controller;
+	addToggleOption(content, EnhancedSettings::Option::ShowSimilarOnJoined);
+	addToggleOption(
+		content,
+		EnhancedSettings::Option::SendCommentAfterForwarding);
+	addToggleOption(
+		content,
+		EnhancedSettings::Option::DisableCloudDraftSync);
+	addToggleOption(
+		content,
+		EnhancedSettings::Option::DisableSyncDraftToCloud);
+	addToggleOption(content, EnhancedSettings::Option::DisableLinkWarning);
+	addToggleOption(content, EnhancedSettings::Option::DisableGlobalSearch);
+	addActionOption(
+		content,
+		EnhancedSettings::Option::ExtraContextMenuOptions.id,
+		[=] { controller->show(Box<ExtraContextMenuBox>()); });
 
+	const auto repeaterKey = EnhancedSettings::Option::RepeaterReplyToOriginal;
+	if (matchesControl(EnhancedSettings::ControlId(repeaterKey.id))) {
 		const auto repeaterSubWrap = content->add(
 			object_ptr<Ui::SlideWrap<Ui::VerticalLayout>>(
 				content,
-				object_ptr<Ui::VerticalLayout>(content)));
-		const auto repeaterContent = repeaterSubWrap->entity();
+				object_ptr<Ui::VerticalLayout>(content)),
+			style::al_justify);
+		addToggleOption(repeaterSubWrap->entity(), repeaterKey);
 		repeaterSubWrap->toggleOn(
 			EnhancedSettings::Watch(
 				EnhancedSettings::Option::ExtraContextMenuOptions
@@ -882,23 +1089,24 @@ struct DecodeEnhancedSettingsResult {
 				return options.contains(int(
 					EnhancedSettings::ExtraContextMenuOption::Repeater));
 			}));
-
-		addToggleOption(
-			repeaterContent,
-			EnhancedSettings::Option::RepeaterReplyToOriginal);
-		addToggleOption(
-			content,
-			EnhancedSettings::Option::SkipToNext,
-			tr::lng_settings_skip_message_desc());
-		addToggleOption(content, EnhancedSettings::Option::CommunityChatClick);
-		addActionOption(
-			content,
-			EnhancedSettings::Option::LinkPreviewRules.id,
-			[=] { Ui::show(Box(LinkPreviewRulesBox)); });
+		repeaterSubWrap->finishAnimating();
 	}
 
-	void Enhanced::setupTranslation(not_null<Ui::VerticalLayout*> content) {
-		const auto key = EnhancedSettings::Option::TranslateProvider;
+	addToggleOption(
+		content,
+		EnhancedSettings::Option::SkipToNext,
+		tr::lng_settings_skip_message_desc());
+	addToggleOption(content, EnhancedSettings::Option::CommunityChatClick);
+	addActionOption(
+		content,
+		EnhancedSettings::Option::LinkPreviewRules.id,
+		[=] { controller->show(Box(LinkPreviewRulesBox)); });
+}
+
+void EnhancedBuilder::setupTranslation(not_null<Ui::VerticalLayout*> content) {
+	const auto controller = _controller;
+	const auto key = EnhancedSettings::Option::TranslateProvider;
+	if (matchesControl(EnhancedSettings::ControlId(key.id))) {
 		addLabeledActionOption(
 			content,
 			key.id,
@@ -923,7 +1131,7 @@ struct DecodeEnhancedSettingsResult {
 						selected = i;
 					}
 				}
-				controller()->show(Box([=](not_null<Ui::GenericBox*> box) {
+				controller->show(Box([=](not_null<Ui::GenericBox*> box) {
 					SingleChoiceBox(box, {
 						.title = tr::lng_translate_provider_setting(),
 						.options = *options,
@@ -932,92 +1140,112 @@ struct DecodeEnhancedSettingsResult {
 							const auto &chosen = (*providers)[index];
 							if (chosen.selectable) {
 								EnhancedSettings::ApplyOption(
-									controller(), key, chosen.id);
+									controller,
+									key,
+									chosen.id);
 							} else {
-								controller()->showToast(
-									tr::lng_translate_provider_unavailable(tr::now));
+								controller->showToast(
+									tr::lng_translate_provider_unavailable(
+										tr::now));
 							}
 						},
 					});
 				}));
 			});
+	}
+
+	const auto llmId = u"enhanced/llm-translate"_q;
+	if (matchesControl(llmId)) {
 		const auto configButton = AddButtonWithIcon(
 			content,
 			tr::lng_translate_llm_config(),
 			st::settingsButtonNoIcon);
-		registerHighlight(
-			u"enhanced/llm-translate"_q,
+		registerControl(
+			llmId,
 			std::nullopt,
+			configButton,
 			configButton,
 			[=] {
 				return Ui::LLMTranslateShareLink(
-					&controller()->session(),
+					&controller->session(),
 					Ui::ReadLLMTranslateConfig());
 			});
 		configButton->addClickHandler([=] {
-			controller()->show(Box([=](not_null<Ui::GenericBox*> box) {
+			controller->show(Box([=](not_null<Ui::GenericBox*> box) {
 				Ui::LLMTranslateConfigBox(box);
 			}));
 		});
-		addToggleOption(
-			content,
-			EnhancedSettings::Option::LlmTranslateContext,
-			tr::lng_translate_llm_context_desc());
-
-		const auto langPackBaseId = Lang::GetInstance().baseId();
-		const auto langPackId = Lang::GetInstance().id();
-		if (langPackBaseId == u"zh-hant-raw"_q
-			|| langPackBaseId == u"zh-hans-raw"_q
-		    || langPackBaseId == u"zh-hant"_q
-			|| langPackBaseId == u"zh-hans"_q
-			|| langPackId == u"zh-hant"_q
-			|| langPackId == u"zh-hans"_q) {
-			addToggleOption(content, EnhancedSettings::Option::TranslateToTc);
-		}
 	}
 
-	void Enhanced::setupVoiceChat(not_null<Ui::VerticalLayout*> page) {
-		const auto voiceChatContent = AddEnhancedGroup(
-			page,
-			tr::lng_settings_voice_chat());
+	addToggleOption(
+		content,
+		EnhancedSettings::Option::LlmTranslateContext,
+		tr::lng_translate_llm_context_desc());
 
-		addActionOption(
-			voiceChatContent,
-			EnhancedSettings::Option::RadioController.id,
-			[=] { Ui::show(Box<RadioController>()); },
-			tr::lng_radio_controller_desc());
-		addToggleOption(
-			voiceChatContent,
-			EnhancedSettings::Option::AutoUnmute,
-			tr::lng_auto_unmute_desc());
-		addToggleOption(voiceChatContent, EnhancedSettings::Option::HdVideo);
+	const auto langPackBaseId = Lang::GetInstance().baseId();
+	const auto langPackId = Lang::GetInstance().id();
+	if (langPackBaseId == u"zh-hant-raw"_q
+		|| langPackBaseId == u"zh-hans-raw"_q
+		|| langPackBaseId == u"zh-hant"_q
+		|| langPackBaseId == u"zh-hans"_q
+		|| langPackId == u"zh-hant"_q
+		|| langPackId == u"zh-hans"_q) {
+		addToggleOption(content, EnhancedSettings::Option::TranslateToTc);
+	}
+}
 
+void EnhancedBuilder::setupVoiceChat(not_null<Ui::VerticalLayout*> page) {
+	if (isPreview() && _previewRow.widget) {
+		return;
+	}
+	const auto controller = _controller;
+	_currentGroupTitle = tr::lng_settings_voice_chat(tr::now);
+	const auto voiceChatContent = isPreview()
+		? page
+		: AddEnhancedGroup(page, tr::lng_settings_voice_chat());
+
+	addActionOption(
+		voiceChatContent,
+		EnhancedSettings::Option::RadioController.id,
+		[=] { controller->show(Box<RadioController>()); },
+		tr::lng_radio_controller_desc());
+	addToggleOption(
+		voiceChatContent,
+		EnhancedSettings::Option::AutoUnmute,
+		tr::lng_auto_unmute_desc());
+	addToggleOption(voiceChatContent, EnhancedSettings::Option::HdVideo);
+
+	const auto bitrateKey = EnhancedSettings::Option::Bitrate;
+	if (matchesControl(EnhancedSettings::ControlId(bitrateKey.id))) {
 		auto bitrateValue = EnhancedSettings::Watch(
-			EnhancedSettings::Option::Bitrate
+			bitrateKey
 		) | rpl::map([](int bitrate) {
 			return BitrateController::BitrateLabel(bitrate);
 		});
-
 		addLabeledActionOption(
 			page,
-			EnhancedSettings::Option::Bitrate.id,
+			bitrateKey.id,
 			std::move(bitrateValue),
-			[=] { Ui::show(Box<BitrateController>()); });
-		addToggleOption(page, EnhancedSettings::Option::MprisCallHangup);
+			[=] { controller->show(Box<BitrateController>()); });
+	}
+	addToggleOption(page, EnhancedSettings::Option::MprisCallHangup);
 
+	if (!isPreview()) {
 		AddSkip(page);
 	}
+}
 
-	void Enhanced::setupOther(not_null<Ui::VerticalLayout*> content) {
-		addToggleOption(content, EnhancedSettings::Option::ShowPeerId);
+void EnhancedBuilder::setupOther(not_null<Ui::VerticalLayout*> content) {
+	const auto controller = _controller;
+	addToggleOption(content, EnhancedSettings::Option::ShowPeerId);
 
+	const auto peerIdType = EnhancedSettings::Option::PeerIdType;
+	if (matchesControl(EnhancedSettings::ControlId(peerIdType.id))) {
 		const auto peerIdTypeWrap = content->add(
 			object_ptr<Ui::SlideWrap<Ui::VerticalLayout>>(
 				content,
-				object_ptr<Ui::VerticalLayout>(content)));
-		peerIdTypeWrap->toggleOn(EnhancedSettings::Watch(
-			EnhancedSettings::Option::ShowPeerId));
-		const auto peerIdType = EnhancedSettings::Option::PeerIdType;
+				object_ptr<Ui::VerticalLayout>(content)),
+			style::al_justify);
 		addLabeledActionOption(
 			peerIdTypeWrap->entity(),
 			peerIdType.id,
@@ -1031,41 +1259,138 @@ struct DecodeEnhancedSettingsResult {
 					u"Bot API"_q,
 					u"MTProto"_q,
 				};
-				controller()->show(Box([=](not_null<Ui::GenericBox*> box) {
+				controller->show(Box([=](not_null<Ui::GenericBox*> box) {
 					SingleChoiceBox(box, {
 						.title = tr::lng_settings_peer_id_type(),
 						.options = options,
 						.initialSelection = EnhancedSettings::Get(peerIdType),
 						.callback = [=](int index) {
 							EnhancedSettings::ApplyOption(
-								controller(), peerIdType, index);
+								controller,
+								peerIdType,
+								index);
 						},
 					});
 				}));
 			});
+		peerIdTypeWrap->toggleOn(EnhancedSettings::Watch(
+			EnhancedSettings::Option::ShowPeerId));
+		peerIdTypeWrap->finishAnimating();
+	}
 
-		addToggleOption(content, EnhancedSettings::Option::ShowPeerInfo);
+	addToggleOption(content, EnhancedSettings::Option::ShowPeerInfo);
 
+	const auto serverConfigId = u"enhanced/show-server-config"_q;
+	if (matchesControl(serverConfigId)) {
 		const auto showServerConfig = AddButtonWithIcon(
 			content,
 			tr::lng_settings_show_server_config(),
 			st::settingsButtonNoIcon);
-		registerHighlight(
-			u"enhanced/show-server-config"_q,
+		registerControl(
+			serverConfigId,
+			std::nullopt,
+			showServerConfig,
 			showServerConfig);
 		showServerConfig->addClickHandler([=] {
-			controller()->session().api().request(
+			controller->session().api().request(
 				MTPhelp_GetConfig()
-			).done(crl::guard(this, [=](const MTPConfig &config) {
+			).done(crl::guard(controller, [=](const MTPConfig &config) {
 				Core::App().iv().showTLViewer(
 					MTP::details::kCurrentLayer,
 					ConfigForTLViewer(config));
-			})).fail(crl::guard(this, [=](const MTP::Error &error) {
+			})).fail(crl::guard(controller, [=](const MTP::Error &error) {
 				if (!MTP::IgnoreError(error)) {
-					controller()->showToast(error.type());
+					controller->showToast(error.type());
 				}
 			})).send();
 		});
+	}
+}
+
+void EnhancedBuilder::registerControl(
+		QString id,
+		std::optional<EnhancedSettings::OptionId> option,
+		not_null<Ui::RpWidget*> highlightWidget,
+		not_null<Ui::RpWidget*> previewWidget,
+		Fn<QString()> shareLink) {
+	if (isPreview()) {
+		if (id == _previewControlId) {
+			_previewRow = { previewWidget.get(), _currentGroupTitle };
+		}
+	} else if (_highlights) {
+		_highlights->emplace_back(id, highlightWidget.get());
+	}
+
+	const auto shared = std::make_shared<Fn<QString()>>(
+		std::move(shareLink));
+
+	const auto prefix = u"enhanced/"_q;
+	Expects(id.startsWith(prefix));
+	const auto controller = _controller;
+	const auto session = &controller->session();
+	const auto link = option
+		? EnhancedSettings::DeepLink(session, *option)
+		: session->createInternalLinkFull(
+			u"%1/"_q.arg(
+				Core::DeepLinks::kSettingsRouteChannel.utf16())
+				+ id.mid(prefix.size()));
+	const auto menu = highlightWidget->lifetime(
+	).make_state<base::unique_qptr<Ui::PopupMenu>>();
+	highlightWidget->events(
+	) | rpl::filter([](not_null<QEvent*> e) {
+		return e->type() == QEvent::ContextMenu;
+	}) | rpl::on_next([=](not_null<QEvent*> e) {
+		*menu = base::make_unique_q<Ui::PopupMenu>(
+			highlightWidget,
+			st::popupMenuWithIcons);
+		const auto copy = [=](QString value) {
+			TextUtilities::SetClipboardText({ std::move(value) });
+			controller->showToast({
+				.text = { tr::lng_username_copied(tr::now) },
+				.iconLottie = u"toast/voip_invite"_q,
+				.iconLottieSize = st::toastLottieIconSize,
+			});
+		};
+		(*menu)->addAction(
+			tr::lng_auction_menu_copy_link(tr::now),
+			[=] { copy(link); },
+			&st::menuIconCopy);
+		const auto sharedLink = (!option && *shared)
+			? (*shared)()
+			: QString();
+		if (option || !sharedLink.isEmpty()) {
+			(*menu)->addAction(
+				tr::lng_settings_share_current_setting(tr::now),
+				[=] {
+					copy(option
+						? EnhancedSettings::DeepLinkWithCurrentValue(
+							session, *option)
+						: sharedLink);
+				},
+				&st::menuIconCopy);
+		}
+		(*menu)->popup(QCursor::pos());
+		e->accept();
+	}, highlightWidget->lifetime());
+}
+
+} // namespace
+
+	Type EnhancedId() {
+		return Enhanced::Id();
+	}
+
+	PreviewRow Enhanced::BuildPreview(
+			not_null<Ui::VerticalLayout*> container,
+			not_null<Window::SessionController*> controller,
+			const QString &controlId) {
+		const auto prefix = u"enhanced/"_q;
+		if (!controlId.startsWith(prefix)
+			|| controlId.size() == prefix.size()) {
+			return {};
+		}
+		auto builder = EnhancedBuilder(controller, nullptr, controlId);
+		return builder.buildPreview(container);
 	}
 
 	rpl::producer<QString> Enhanced::title() {
@@ -1129,85 +1454,8 @@ struct DecodeEnhancedSettingsResult {
 
 	void Enhanced::setupContent() {
 		const auto page = Ui::CreateChild<Ui::VerticalLayout>(this);
-
-		setupMessages(AddEnhancedGroup(page, tr::lng_settings_messages()));
-		setupInterface(AddEnhancedGroup(page, tr::lng_settings_interface()));
-		setupBehavior(AddEnhancedGroup(page, tr::lng_settings_behavior()));
-		setupTranslation(AddEnhancedGroup(page, tr::lng_settings_translation()));
-		setupVoiceChat(page);
-		setupOther(AddEnhancedGroup(page, tr::lng_settings_other()));
-
+		EnhancedBuilder(controller(), &_highlightControls).build(page);
 		Ui::ResizeFitChild(this, page);
-	}
-
-	void Enhanced::registerHighlight(
-			EnhancedSettings::OptionId id,
-			not_null<Ui::RpWidget*> widget) {
-		registerHighlight(EnhancedSettings::ControlId(id), id, widget);
-	}
-
-	void Enhanced::registerHighlight(
-			QString id,
-			not_null<Ui::RpWidget*> widget) {
-		registerHighlight(std::move(id), std::nullopt, widget);
-	}
-
-	void Enhanced::registerHighlight(
-			QString id,
-			std::optional<EnhancedSettings::OptionId> option,
-			not_null<Ui::RpWidget*> widget,
-			Fn<QString()> shareLink) {
-		_highlightControls.emplace_back(id, widget.get());
-		const auto shared = std::make_shared<Fn<QString()>>(
-			std::move(shareLink));
-
-		const auto prefix = u"enhanced/"_q;
-		Expects(id.startsWith(prefix));
-		const auto session = &controller()->session();
-		const auto link = option
-			? EnhancedSettings::DeepLink(session, *option)
-			: session->createInternalLinkFull(
-				u"%1/"_q.arg(
-					Core::DeepLinks::kSettingsRouteChannel.utf16())
-					+ id.mid(prefix.size()));
-		const auto menu = widget->lifetime(
-		).make_state<base::unique_qptr<Ui::PopupMenu>>();
-		widget->events(
-		) | rpl::filter([](not_null<QEvent*> e) {
-			return e->type() == QEvent::ContextMenu;
-		}) | rpl::on_next([=](not_null<QEvent*> e) {
-			*menu = base::make_unique_q<Ui::PopupMenu>(
-				widget,
-				st::popupMenuWithIcons);
-			const auto copy = [=](QString value) {
-				TextUtilities::SetClipboardText({ std::move(value) });
-				controller()->showToast({
-					.text = { tr::lng_username_copied(tr::now) },
-					.iconLottie = u"toast/voip_invite"_q,
-					.iconLottieSize = st::toastLottieIconSize,
-				});
-			};
-			(*menu)->addAction(
-				tr::lng_auction_menu_copy_link(tr::now),
-				[=] { copy(link); },
-				&st::menuIconCopy);
-			const auto sharedLink = (!option && *shared)
-				? (*shared)()
-				: QString();
-			if (option || !sharedLink.isEmpty()) {
-				(*menu)->addAction(
-					tr::lng_settings_share_current_setting(tr::now),
-					[=] {
-						copy(option
-							? EnhancedSettings::DeepLinkWithCurrentValue(
-								session, *option)
-							: sharedLink);
-					},
-					&st::menuIconCopy);
-			}
-			(*menu)->popup(QCursor::pos());
-			e->accept();
-		}, widget->lifetime());
 	}
 
 	void Enhanced::showFinished() {

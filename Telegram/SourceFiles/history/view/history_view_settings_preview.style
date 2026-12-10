@@ -28,7 +28,7 @@ historySettingsPreviewTitle: FlatLabel(defaultSubsectionTitle) {
 	minWidth: 0px;
 	maxHeight: 20px;
 }
-historySettingsPreviewMaxWidth: 248px;
+historySettingsPreviewMaxWidth: 300px;
 historySettingsPreviewRowTopSkip: 4px;
 historySettingsPreviewInset: 8px;
 historySettingsPreviewActionsGap: 4px;

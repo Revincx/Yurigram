@@ -2016,9 +2016,15 @@ void RegisterSettingsHandlers(Router &router) {
 			}
 			const auto payload = ctx.params.value(u"config"_q);
 			if (payload.isEmpty()) {
-				ctx.controller->setHighlightControlId(
-					u"enhanced/llm-translate"_q);
-				ctx.controller->showSettings(::Settings::EnhancedId());
+				const auto id = u"enhanced/llm-translate"_q;
+				const auto section = ::Settings::EnhancedId();
+				if (!ctx.params.contains(u"config"_q)
+					&& ctx.preview.showSettingsControl
+					&& ctx.preview.showSettingsControl(section, id)) {
+					return Result::Handled;
+				}
+				ctx.controller->setHighlightControlId(id);
+				ctx.controller->showSettings(section);
 				return Result::Handled;
 			}
 			const auto config = Ui::ParseLLMTranslateSharePayload(payload);
