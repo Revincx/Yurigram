@@ -8,7 +8,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/media/history_view_html_widget.h"
 
 #include "core/enhanced_settings.h"
-#include "data/data_message_reaction_id.h"
 #include "data/data_session.h"
 #include "history/view/history_view_cursor_state.h"
 #include "history/view/history_view_element.h"

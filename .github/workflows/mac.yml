@@ -72,7 +72,7 @@ jobs:
       # Cached Rust sources and generated bindings are needed by later builds.
       - name: Free up some disk space.
         run: >-
-          bash "$REPO_NAME/Telegram/build/prune_libraries.sh" Libraries local
+          bash "$REPO_NAME/Telegram/build/libraries_prune.sh" Libraries local
           -name '*.a' -o -name '*.h' -o -name '*.hpp' -o -name '*.inc'
           -o -name '*.cmake' -o -name '*.pc' -o -name 'macos_toolchain.json'
           -o -path '*/include/*' -o -path '*/objects-*' -o -path '*/cache_keys/*'

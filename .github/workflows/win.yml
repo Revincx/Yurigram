@@ -199,7 +199,7 @@ jobs:
       - name: Prune cached libraries.
         shell: bash
         run: >-
-          bash "$TBUILD/$REPO_NAME/Telegram/build/prune_libraries.sh"
+          bash "$TBUILD/$REPO_NAME/Telegram/build/libraries_prune.sh"
           "$LibrariesPath" tdesktop_rust/out
           -name '*.lib' -o -name '*.a' -o -name '*.exe' -o -name '*.h'
           -o -name '*.hpp' -o -name '*.inc' -o -name '*.cmake' -o -name '*.pc'

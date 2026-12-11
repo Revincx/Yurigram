@@ -5130,7 +5130,7 @@ QByteArray HtmlWriter::Wrap::pushRichVideoMedia(
 	if (!thumbPath.isEmpty()) {
 		QImageReader reader(basePath + thumbPath);
 		if (!reader.canRead()
-			|| Data::IsSvgFormat(reader.format())
+			|| !Data::IsSupportedFormat(reader.format())
 			|| reader.read().isNull()) {
 			presentation.thumb.file.relativePath.clear();
 		}
