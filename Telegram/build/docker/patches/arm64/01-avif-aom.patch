@@ -1,0 +1,64 @@
+diff --git a/Dockerfile b/Dockerfile
+--- a/Dockerfile
++++ b/Dockerfile
+@@ -367,13 +367,51 @@
+ rm -rf libwebp
+ EOF
+ 
++FROM builder AS aom
++ARG LIBAOM_VERSION=3.15.3
++ARG LIBAOM_SHA256=12c01dc731ed7b5a999e28120b45bf58a002ba3435a4ba2cfbc1e084a27c9c04
++RUN --mount=type=cache,target=/var/cache/ccache <<EOF
++curl -fsSL --retry 3 -o libaom-${LIBAOM_VERSION}.tar.gz \
++	https://storage.googleapis.com/aom-releases/libaom-${LIBAOM_VERSION}.tar.gz
++printf '%s  %s\n' "${LIBAOM_SHA256}" "libaom-${LIBAOM_VERSION}.tar.gz" | sha256sum -c -
++tar -xzf libaom-${LIBAOM_VERSION}.tar.gz
++cmake -S libaom-${LIBAOM_VERSION} -B aom-build \
++	-DCMAKE_INSTALL_PREFIX=/usr/local \
++	-DCMAKE_INSTALL_LIBDIR=lib64 \
++	-DCMAKE_POSITION_INDEPENDENT_CODE=ON \
++	-DBUILD_SHARED_LIBS=OFF \
++	-DCONFIG_AV1_DECODER=0 \
++	-DENABLE_APPS=OFF \
++	-DENABLE_DOCS=OFF \
++	-DENABLE_EXAMPLES=OFF \
++	-DENABLE_TESTS=OFF \
++	-DENABLE_TOOLS=OFF
++cmake --build aom-build
++DESTDIR=/usr/src/aom-cache cmake --install aom-build
++install -Dm644 -t /usr/src/aom-cache/usr/local/share/licenses/libaom \
++	libaom-${LIBAOM_VERSION}/LICENSE libaom-${LIBAOM_VERSION}/PATENTS
++rm -rf libaom-${LIBAOM_VERSION} libaom-${LIBAOM_VERSION}.tar.gz aom-build
++EOF
++
+ FROM builder AS avif
+ COPY --link --from=dav1d /usr/src/dav1d-cache /
++COPY --link --from=aom /usr/src/aom-cache /
+ 
+ RUN --mount=type=cache,target=/var/cache/ccache <<EOF
+ git clone -b v1.4.2 --depth=1 https://github.com/AOMediaCodec/libavif.git
+ cd libavif
+-cmake -B build . -DBUILD_SHARED_LIBS=OFF -DAVIF_CODEC_DAV1D=SYSTEM -DAVIF_LIBYUV=OFF
++cmake -B build . \
++	-DBUILD_SHARED_LIBS=OFF \
++	-DAVIF_CODEC_DAV1D=SYSTEM \
++	-DAVIF_LIBYUV=OFF \
++	-DAVIF_CODEC_AOM=SYSTEM \
++	-DAVIF_CODEC_AOM_DECODE=OFF
+ cmake --build build
+ DESTDIR=/usr/src/avif-cache cmake --install build
++"${NM:-nm}" --defined-only /usr/src/avif-cache/usr/local/lib64/libavif.a \
++	| grep -F 'avifCodecCreateAOM' >/dev/null
++"${NM:-nm}" --defined-only /usr/src/avif-cache/usr/local/lib64/libavif.a \
++	| grep -F 'avifCodecCreateDav1d' >/dev/null
++PKG_CONFIG_PATH="/usr/src/avif-cache/usr/local/lib64/pkgconfig:${PKG_CONFIG_PATH}" \
++	pkg-config --libs libavif | grep -E '(^|[[:space:]])-laom([[:space:]]|$)' >/dev/null
+ cd ..
+@@ -1120,6 +1158,7 @@
+ COPY --link --from=openh264 /usr/src/openh264-cache /
+ COPY --link --from=vpx /usr/src/vpx-cache /
+ COPY --link --from=webp /usr/src/webp-cache /
++COPY --link --from=aom /usr/src/aom-cache /
+ COPY --link --from=avif /usr/src/avif-cache /
+ COPY --link --from=heif /usr/src/heif-cache /
+ COPY --link --from=jxl /usr/src/jxl-cache /

@@ -53,7 +53,7 @@ jobs:
       - name: Get or prepare Docker image.
         id: image
         env:
-          CONTEXT_HASH: ${{ hashFiles('Telegram/build/docker/centos_env/**') }}
+          CONTEXT_HASH: ${{ hashFiles('Telegram/build/docker/centos_env/**', 'Telegram/build/docker/patches/versions.env', 'Telegram/build/docker/patches/arm64/**') }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
@@ -77,18 +77,35 @@ jobs:
           elif grep -Eiq \
               'manifest unknown|no such manifest|not found' \
               "$INSPECT_LOG"; then
-            export PATH="$HOME/.local/bin:$PATH"
-
-            curl -sSL https://install.python-poetry.org | python3 -
-
-            cd Telegram/build/docker/centos_env
-            poetry install --no-interaction --no-ansi
-            DEBUG= LTO= poetry run gen_dockerfile \
-              > "$RUNNER_TEMP/centos-env-arm64.Dockerfile"
             echo "needs-build=true" >> "$GITHUB_OUTPUT"
           else
             cat "$INSPECT_LOG" >&2
             exit 1
+          fi
+
+      - name: Prepare patched Dockerfile.
+        id: dockerfile
+        if: steps.image.outputs.needs-build == 'true'
+        run: |
+          set -euo pipefail
+
+          export PATH="$HOME/.local/bin:$PATH"
+          curl -sSL https://install.python-poetry.org | python3 -
+          (
+            cd Telegram/build/docker/centos_env
+            poetry install --no-interaction --no-ansi
+          )
+
+          PATCH_SCRIPT="Telegram/build/docker/patches/apply_arm64.sh"
+          if [ -f "$PATCH_SCRIPT" ]; then
+            DEBUG= LTO= bash "$PATCH_SCRIPT" \
+              --output "$RUNNER_TEMP/centos-env-arm64.Dockerfile" \
+              --github-output "$GITHUB_OUTPUT"
+          else
+            (
+              cd Telegram/build/docker/centos_env
+              DEBUG= LTO= poetry run gen_dockerfile
+            ) > "$RUNNER_TEMP/centos-env-arm64.Dockerfile"
           fi
 
       - name: Build and push Docker image.
@@ -99,6 +116,7 @@ jobs:
           file: ${{ runner.temp }}/centos-env-arm64.Dockerfile
           platforms: linux/arm64
           tags: ${{ steps.image.outputs.image-ref }}
+          build-args: ${{ steps.dockerfile.outputs.build-args }}
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.revision=${{ steps.checkout.outputs.commit }}

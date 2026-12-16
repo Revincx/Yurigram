@@ -122,7 +122,20 @@ jobs:
           echo "IMAGE_TAG=$IMAGE_TAG" >> "$GITHUB_ENV"
 
           docker pull $IMAGE_TAG
-          
+
+      - name: Patch Docker Image.
+        run: |
+          set -euo pipefail
+
+          PATCH_SCRIPT="${{ env.PACKAGE_NAME }}/Telegram/build/docker/patches/apply_x64.sh"
+          if [ -f "$PATCH_SCRIPT" ]; then
+            PATCHED_IMAGE="$(bash "$PATCH_SCRIPT" --base-image "$IMAGE_TAG")"
+            if [ "$PATCHED_IMAGE" != "$IMAGE_TAG" ]; then
+              echo "Using patched image $PATCHED_IMAGE"
+              echo "IMAGE_TAG=$PATCHED_IMAGE" >> "$GITHUB_ENV"
+            fi
+          fi
+
       - name: Build.
         run: |
 
