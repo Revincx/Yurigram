@@ -592,7 +592,14 @@ bool BottomControls::isJoinChannel() const {
 		return false;
 	}
 	if (const auto channel = _peer->asChannel()) {
-		return !channel->amIn() && !channel->isMonoforum();
+		const auto canWriteWithoutJoining = (channel->isMegagroup()
+			|| channel->isGigagroup())
+			&& !channel->isForbidden()
+			&& (channel->flags() & ChannelDataFlag::HasLink)
+			&& !channel->joinToWrite();
+		return !channel->amIn()
+			&& !channel->isMonoforum()
+			&& !canWriteWithoutJoining;
 	}
 	return false;
 }
