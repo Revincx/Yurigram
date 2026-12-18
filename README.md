@@ -20,62 +20,70 @@ Log in with a bot account and send messages as that bot. See the [BotUse wiki](h
 ### More features
 
 <details>
-<summary><b>Messages and chats</b></summary>
+<summary><b>Messages</b></summary>
 
-- Send a message directly in a group linked to a channel.
-- Temporarily hide messages and restore them easily.
-- Create or edit inline user mentions with Ctrl/Ctrl+Shift-click.
-- Set a custom render limit for rich message blocks.
-- Open the same chat in multiple new windows.
-- Quickly edit self-editable messages with Alt+Shift+Up/Down.
-- Disable syncing local message drafts to the cloud.
 - Show forward counts below channel messages.
-
-</details>
-
-<details>
-<summary><b>Forwarding</b></summary>
-
-- Remember message-forwarding targets in the forward dialog.
-- Force regrouping or separating photos when forwarding media groups.
-- Add spoilers to forwarded media.
-- Send a comment after forwarding messages.
-
-</details>
-
-<details>
-<summary><b>Media and emoji</b></summary>
-
-- Use additional Fluent Emoji packs (Flat and Color).
-- Save custom emoji sets without Premium.
-- Adjust sticker size in chats.
-- View detailed media metadata in the media viewer.
-- Show controls for silent GIF videos.
-
-</details>
-
-<details>
-<summary><b>Translation and link previews</b></summary>
-
-- Translate messages with Google Translate or an LLM translation provider.
-- Add or edit webpage previews with custom URLs using Ctrl+Shift+K.
+- Set a custom render limit for rich message blocks.
 - Force generation of webpage previews for incoming messages.
 - Disable automatic webpage-preview fetching for outgoing messages.
-- Replace link-preview domains with custom regular-expression rules.
+- Add or edit webpage previews with custom URLs using Ctrl+Shift+K.
+- View detailed media metadata in the media viewer.
+- Show controls for silent GIF videos.
+- Preview the full content of replied private messages.
+- Temporarily hide messages and restore them easily.
+- Quickly add any sticker from a message to your own sticker packs.
 
 </details>
 
 <details>
-<summary><b>People and groups</b></summary>
+<summary><b>Interface</b></summary>
 
 - Show mutual-contact labels and online indicators in group chats.
 - Hide user Stars ratings.
+- Adjust sticker size in chats.
+- Adjust the maximum size of HTML Widgets.
+- Remember recent forwarding targets in the forward dialog.
+- Use additional Fluent Emoji packs (Flat and Color).
+- Open the same chat in multiple new windows.
+
+</details>
+
+<details>
+<summary><b>Behavior</b></summary>
+
+- Send a comment after forwarding messages.
+- Force regrouping or separating photos when forwarding media groups.
+- Add spoilers to forwarded media.
+- Disable syncing local message drafts to the cloud.
+- Replace link-preview domains with custom regular-expression rules.
+- Take screenshots of chat messages with advanced control options (elements visibility and image formats).
+- Send a message directly in a group linked to a channel.
+- Create or edit inline user mentions with Ctrl/Ctrl+Shift-click.
+- Quickly edit self-editable messages with Alt+Shift+Up/Down.
+- Right-click an emoji reaction to send big reactions.
 - Search group messages with both user and message-type filters.
 - Approve or decline all join requests at once.
 
 </details>
 
+<details>
+<summary><b>Translation</b></summary>
+
+- Translate messages with Google Translate or an LLM translation provider.
+
+</details>
+
+<details>
+<summary><b>Other</b></summary>
+
+- Save custom emoji sets without Premium.
+- Unlock unlimited favorite stickers via an experimental option.
+
+</details>
+
 And more new features will ~~(may)~~ be added in the future.
+
+To read more detailed feature description and changelogs, please join [Yurigram Dev Channel](#links).
 
 ## Supported systems
 
